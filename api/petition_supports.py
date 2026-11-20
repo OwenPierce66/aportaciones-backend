@@ -93,16 +93,21 @@ def apply_checkout_session(local, session):
         local.save(update_fields=["status", "paid_at", "updated_at"])
 
     if local.status == PetitionSupport.STATUS_PAID:
-        create_notification(
-            recipient=local.task.user,
-            actor=local.supporter,
-            notification_type=SUPPORT_NOTIFICATION,
-            target_type="task",
-            target_id=local.task_id,
-            data={"amount": f"{Decimal(local.amount_cents) / 100:.2f}", "currency": local.currency},
-            dedupe_key=f"{SUPPORT_NOTIFICATION}:{local.pk}",
-        )
+        notify_support_paid(local)
     return local
+
+
+def notify_support_paid(local):
+    """Avisa a quien creó la petición (una sola vez por apoyo)."""
+    create_notification(
+        recipient=local.task.user,
+        actor=local.supporter,
+        notification_type=SUPPORT_NOTIFICATION,
+        target_type="task",
+        target_id=local.task_id,
+        data={"amount": f"{Decimal(local.amount_cents) / 100:.2f}", "currency": local.currency},
+        dedupe_key=f"{SUPPORT_NOTIFICATION}:{local.pk}",
+    )
 
 
 def sync_support(local):

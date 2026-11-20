@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
+from .google_play import manage_url
 from .models import PetitionSupport, Subscription
 from .subscriptions import MAX_AMOUNT_CENTS, MIN_AMOUNT_CENTS
 
@@ -27,12 +28,14 @@ class SubscriptionSerializer(serializers.ModelSerializer):
     amount = serializers.SerializerMethodField()
     is_active = serializers.BooleanField(read_only=True)
     is_gift = serializers.SerializerMethodField()
+    manage_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Subscription
         fields = [
             "id", "subscriber", "recipient", "amount", "amount_cents", "currency",
             "auto_renew", "status", "is_active", "is_gift", "current_period_end", "created_at",
+            "provider", "manage_url",
         ]
         read_only_fields = fields
 
@@ -41,6 +44,10 @@ class SubscriptionSerializer(serializers.ModelSerializer):
 
     def get_is_gift(self, obj):
         return obj.subscriber_id != obj.recipient_id
+
+    def get_manage_url(self, obj):
+        """Google Play: la renovación se maneja allá (la app abre este enlace)."""
+        return manage_url(obj)
 
 
 class CheckoutRequestSerializer(serializers.Serializer):
@@ -89,7 +96,7 @@ class PetitionSupportSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PetitionSupport
-        fields = ["id", "task", "amount", "amount_cents", "currency", "status", "paid_at", "created_at"]
+        fields = ["id", "task", "amount", "amount_cents", "currency", "status", "paid_at", "created_at", "provider"]
         read_only_fields = fields
 
     def get_amount(self, obj):

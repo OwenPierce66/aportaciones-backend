@@ -14,6 +14,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from .google_play import play_configured
 from .models import PetitionSupport
 from .petition_supports import is_petition, start_support_checkout, support_summary, sync_support, to_mxn_cents
 from .serializers import ProfileSerializer, file_to_abs_url
@@ -195,6 +196,7 @@ def _supports_of(user, viewer):
             "received_mxn": money(sum(r["cents"] for r in received.values())),
         },
         "stripe_enabled": stripe_configured(),
+        "play_enabled": play_configured(),
     }
 
 

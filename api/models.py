@@ -1072,17 +1072,25 @@ class PushToken(models.Model):
 class Subscription(TimeStampedModel):
     """Suscripción mensual que `subscriber` paga a favor de `recipient`.
 
-    Quien paga elige el monto (mínimo 10 MXN o 1 USD) y si se renueva sola.
-    Puede ser para sí mismo o un regalo a otro perfil. El estado lo manda
-    Stripe; `Profile.subscriptionActive/subscription_amount` se recalculan a
-    partir de las suscripciones activas que recibe cada perfil.
+    Puede ser para sí mismo o un regalo a otro perfil. Con Stripe (web) quien
+    paga elige el monto (mínimo 10 MXN o 1 USD) y si se renueva sola. Con
+    Google Play (Android) hay niveles fijos: la suscripción automática solo es
+    para uno mismo y a otro perfil se le regala un mes que no se renueva (ver
+    api/google_play.py). El estado lo manda Stripe o Google Play;
+    `Profile.subscriptionActive/subscription_amount` se recalculan a partir de
+    las suscripciones activas que recibe cada perfil.
     """
     CURRENCY_MXN = "mxn"
     CURRENCY_USD = "usd"
     CURRENCY_CHOICES = [(CURRENCY_MXN, "MXN"), (CURRENCY_USD, "USD")]
 
+    PROVIDER_STRIPE = "stripe"
+    PROVIDER_GOOGLE_PLAY = "google_play"
+    PROVIDER_CHOICES = [(PROVIDER_STRIPE, "Stripe"), (PROVIDER_GOOGLE_PLAY, "Google Play")]
+
     STATUS_PENDING = "pending"
-    # El resto son los estados de Stripe tal cual (active, past_due, canceled...).
+    # El resto son los estados de Stripe tal cual (active, past_due, canceled...); los de
+    # Google Play se traducen a esos mismos.
     ACTIVE_STATUSES = ("active", "trialing")
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -1103,6 +1111,14 @@ class Subscription(TimeStampedModel):
     current_period_end = models.DateTimeField(null=True, blank=True)
     stripe_checkout_session_id = models.CharField(max_length=255, blank=True, default="")
     stripe_subscription_id = models.CharField(max_length=255, blank=True, default="", db_index=True)
+    provider = models.CharField(max_length=16, choices=PROVIDER_CHOICES, default=PROVIDER_STRIPE)
+    # Google Play: el producto (la suscripción o el regalo de un mes) y su compra. El token
+    # amarra cada compra a un solo registro.
+    play_product_id = models.CharField(max_length=64, blank=True, default="")
+    play_purchase_token = models.CharField(max_length=512, null=True, blank=True, unique=True)
+    play_order_id = models.CharField(max_length=128, blank=True, default="")
+    # Última vez que se le preguntó a Google Play por esta suscripción.
+    play_checked_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -1126,12 +1142,17 @@ class PetitionSupport(TimeStampedModel):
     """Apoyo monetario único que `supporter` da a una petición.
 
     Lo puede dar cualquiera, también quien creó la petición. Solo cuentan los
-    pagados; los pendientes son sesiones de Checkout que aún no se pagan.
+    pagados; los pendientes son sesiones de Checkout (o compras de Google Play)
+    que aún no se pagan.
     """
     STATUS_PENDING = "pending"
     STATUS_PAID = "paid"
     STATUS_EXPIRED = "expired"
-    STATUS_CHOICES = [(STATUS_PENDING, "Pendiente"), (STATUS_PAID, "Pagado"), (STATUS_EXPIRED, "Expirado")]
+    STATUS_REFUNDED = "refunded"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pendiente"), (STATUS_PAID, "Pagado"), (STATUS_EXPIRED, "Expirado"),
+        (STATUS_REFUNDED, "Reembolsado"),
+    ]
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="petition_supports")
@@ -1145,6 +1166,12 @@ class PetitionSupport(TimeStampedModel):
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING)
     paid_at = models.DateTimeField(null=True, blank=True)
     stripe_checkout_session_id = models.CharField(max_length=255, blank=True, default="", db_index=True)
+    provider = models.CharField(
+        max_length=16, choices=Subscription.PROVIDER_CHOICES, default=Subscription.PROVIDER_STRIPE,
+    )
+    play_product_id = models.CharField(max_length=64, blank=True, default="")
+    play_purchase_token = models.CharField(max_length=512, null=True, blank=True, unique=True)
+    play_order_id = models.CharField(max_length=128, blank=True, default="")
 
     class Meta:
         ordering = ["-created_at"]

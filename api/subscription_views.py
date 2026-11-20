@@ -15,6 +15,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from . import google_play as gp
 from .models import Profile, Subscription
 from .petition_supports import handle_support_event
 from .subscription_serializers import CheckoutRequestSerializer, SubscriptionSerializer
@@ -39,6 +40,8 @@ _STRIPE_FAILED = {"detail": "No pudimos comunicarnos con Stripe. Intenta de nuev
 
 
 def _summary(user_id):
+    # Las de Google Play que parecen vencidas pueden haberse renovado sin que llegara el aviso.
+    gp.refresh_lapsed(Subscription.objects.filter(recipient_id=user_id))
     subs = list(active_received(user_id))
     total = sum((to_usd(s.amount_cents, s.currency) for s in subs), Decimal("0.00"))
     # Si una suscripción venció sin que llegara el webhook, la insignia se corrige aquí.
@@ -108,6 +111,7 @@ def subscription_checkout(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def my_subscriptions(request):
+    gp.refresh_lapsed(Subscription.objects.filter(subscriber=request.user))
     subs = Subscription.objects.select_related("subscriber", "recipient").exclude(
         status=Subscription.STATUS_PENDING,
     )
@@ -122,6 +126,7 @@ def my_subscriptions(request):
         "received": SubscriptionSerializer(received, many=True).data,
         "summary": _summary(request.user.pk),
         "stripe_enabled": stripe_configured(),
+        "play_enabled": gp.play_configured(),
     })
 
 
@@ -141,6 +146,7 @@ def user_subscriptions(request, user_id):
         "received": SubscriptionSerializer(active.filter(recipient=user), many=True).data,
         "summary": _summary(user.pk),
         "stripe_enabled": stripe_configured(),
+        "play_enabled": gp.play_configured(),
     })
 
 
@@ -163,6 +169,7 @@ def subscription_status(request, user_id):
         **_summary(user.pk),
         "my_subscription": SubscriptionSerializer(mine).data if mine else None,
         "stripe_enabled": stripe_configured(),
+        "play_enabled": gp.play_configured(),
     })
 
 
@@ -175,6 +182,11 @@ def subscription_detail(request, pk):
         return Response({"auto_renew": ["Debe ser true o false."]}, status=status.HTTP_400_BAD_REQUEST)
     if not local.is_active:
         return Response({"detail": "Esta suscripción ya terminó."}, status=status.HTTP_400_BAD_REQUEST)
+    if local.provider == Subscription.PROVIDER_GOOGLE_PLAY:
+        return Response(
+            {"detail": "La renovación de esta suscripción se maneja en Google Play.", "manage_url": gp.manage_url(local)},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     try:
         local = set_auto_renew(local, auto_renew)
     except SubscriptionsUnavailable:
@@ -189,6 +201,18 @@ def subscription_detail(request, pk):
 @permission_classes([IsAuthenticated])
 def subscription_sync(request, pk):
     local = _own_subscription(request, pk)
+    if local.provider == Subscription.PROVIDER_GOOGLE_PLAY:
+        try:
+            local = gp.refresh_subscription(local)
+        except gp.PlayUnavailable:
+            return Response(_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except gp.PlayError:
+            logger.exception("No se pudo releer de Google Play la suscripción %s", local.pk)
+            return Response(
+                {"detail": "No pudimos comunicarnos con Google Play. Intenta de nuevo en un momento."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        return Response(SubscriptionSerializer(local).data)
     try:
         local = sync_from_stripe(local)
     except SubscriptionsUnavailable:

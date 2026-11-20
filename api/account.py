@@ -39,6 +39,7 @@ from . import throttling as ts
 from .app_account import app_account_email
 from .community_groups import hand_over_groups
 from .google_auth import verify_google_id_token
+from .google_play import PlayError, PlayUnavailable
 from .subscriptions import SubscriptionsUnavailable, end_billing, refresh_profile_subscription
 
 logger = logging.getLogger(__name__)
@@ -275,7 +276,7 @@ def delete_account(request):
         )
     try:
         end_billing(user)
-    except (stripe.StripeError, SubscriptionsUnavailable):
+    except (stripe.StripeError, SubscriptionsUnavailable, PlayError, PlayUnavailable):
         logger.exception("No se pudieron cancelar los cobros de la cuenta %s", user.pk)
         return Response(
             {"detail": "No pudimos cancelar tus suscripciones. Tu cuenta sigue activa: intenta de nuevo."},

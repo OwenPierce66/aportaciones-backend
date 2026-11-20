@@ -514,6 +514,17 @@ STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "").strip()
 # "Suscripción +" (8 USD) se alcanza con 128 MXN al mes.
 SUBSCRIPTION_MXN_PER_USD = os.getenv("SUBSCRIPTION_MXN_PER_USD", "16").strip()
 
+# Cobro con Google Play (app de Android; ver api/google_play.py). La cuenta de servicio de
+# Google Cloud con acceso a la app en Play Console: su JSON completo en
+# GOOGLE_PLAY_SERVICE_ACCOUNT_JSON (cómodo en Render) o la ruta del archivo en
+# GOOGLE_PLAY_SERVICE_ACCOUNT_FILE. Sin ninguna de las dos, Android no puede cobrar.
+GOOGLE_PLAY_PACKAGE_NAME = os.getenv("GOOGLE_PLAY_PACKAGE_NAME", "com.aportaciones.app").strip()
+GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = os.getenv("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON", "").strip()
+GOOGLE_PLAY_SERVICE_ACCOUNT_FILE = os.getenv("GOOGLE_PLAY_SERVICE_ACCOUNT_FILE", "").strip()
+# Clave que va en la URL de las notificaciones en tiempo real (Pub/Sub push):
+# https://<backend>/api/play/notifications/?token=<esta clave>. Sin ella se rechazan.
+GOOGLE_PLAY_RTDN_TOKEN = os.getenv("GOOGLE_PLAY_RTDN_TOKEN", "").strip()
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/6.0/ref/settings/#default-auto-field
 

@@ -174,6 +174,11 @@ def apply_stripe_subscription(local, stripe_sub):
         local.auto_renew = _renews(stripe_sub)
         local.save()
 
+    return after_status_change(local, was_active)
+
+
+def after_status_change(local, was_active):
+    """Recalcula la insignia de quien recibe y, si un regalo se acaba de activar, le avisa."""
     refresh_profile_subscription(local.recipient_id)
     if local.is_active and not was_active and local.subscriber_id != local.recipient_id:
         create_notification(
@@ -244,6 +249,18 @@ def end_billing(user):
         _cancel_in_stripe(local.stripe_subscription_id)
         local.status = "canceled"
         local.save(update_fields=["status", "updated_at"])
+
+    # Las de Google Play: se apaga la renovación (los regalos de un mes no se renuevan).
+    from .google_play import cancel_renewal  # google_play importa este módulo.
+
+    play_renewing = Subscription.objects.filter(
+        subscriber=user, provider=Subscription.PROVIDER_GOOGLE_PLAY, auto_renew=True,
+    ).exclude(play_purchase_token=None).exclude(status__in=ENDED_STATUSES)
+    for local in play_renewing:
+        cancel_renewal(local)
+        local.status = "canceled"
+        local.auto_renew = False
+        local.save(update_fields=["status", "auto_renew", "updated_at"])
 
     # Sus datos de pago son lo único que queda en Stripe, y no vale perder la cuenta por eso.
     customer_id = Profile.objects.filter(user=user).values_list("stripe_customer_id", flat=True).first()

@@ -13,6 +13,7 @@ from .login import LoginSerializer
 from . import push_views
 from . import subscription_views
 from . import petition_support_views
+from . import play_views
 from . import group_views
 from . import user_badges
 from . import testimonials
@@ -98,6 +99,12 @@ urlpatterns = [
     path('petition-supports/users/<uuid:user_id>/', petition_support_views.user_petition_supports, name='petition-support-user-list'),
     path('petition-supports/checkout/done/', petition_support_views.petition_support_checkout_done, name='petition-support-checkout-done'),
     path('petition-supports/<uuid:pk>/sync/', petition_support_views.petition_support_sync, name='petition-support-sync'),
+    # Google Play (app de Android); ver api/google_play.py.
+    path('tasks/<uuid:task_id>/support/play/', play_views.play_support_start, name='play-support-start'),
+    path('petition-supports/<uuid:pk>/play/confirm/', play_views.play_support_confirm, name='play-support-confirm'),
+    path('subscriptions/play/', play_views.play_subscription_start, name='play-subscription-start'),
+    path('subscriptions/<uuid:pk>/play/confirm/', play_views.play_subscription_confirm, name='play-subscription-confirm'),
+    path('play/notifications/', play_views.play_notifications, name='play-notifications'),
     path('tasks/<uuid:task_id>/approve/', views.toggle_task_approval, name='task-approve'),
     path('tasks/<uuid:task_id>/podcast-invitation/', views.respond_podcast_invitation, name='podcast-invitation-response'),
 
