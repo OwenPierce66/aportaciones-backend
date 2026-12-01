@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Política de privacidad de Aportaciones</title>
+  <style>
+    body { margin: 0; background: #fff; color: #212529; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 680px; margin: 0 auto; padding: 32px 16px 56px; }
+    h1 { font-size: 26px; line-height: 1.25; margin: 0 0 4px; }
+    h2 { font-size: 19px; margin: 32px 0 8px; }
+    h3 { font-size: 16px; margin: 18px 0 4px; }
+    p { margin: 0 0 10px; }
+    ul { padding-left: 22px; margin: 0 0 10px; }
+    li { margin-bottom: 6px; }
+    a { color: #1971c2; }
+    .fecha { color: #868e96; }
+    .resumen { margin: 20px 0 0; padding: 14px 16px; border-radius: 12px; background: #f1f3f5; }
+    .resumen ul { margin: 0; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #15181c; color: #e9ecef; }
+      a { color: #74c0fc; }
+      .fecha { color: #adb5bd; }
+      .resumen { background: #212529; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Política de privacidad de Aportaciones</h1>
+    <p class="fecha">Aviso de privacidad integral · Última actualización: 1 de diciembre de 2026</p>
+
+    <div class="resumen">
+      <ul>
+        <li>No vendemos tus datos ni mostramos anuncios.</li>
+        <li>Tu correo no se muestra a las demás personas.</li>
+        <li>Tu ubicación solo se publica si tú la agregas a una aportación.</li>
+        <li>Puedes eliminar tu cuenta y tus datos cuando quieras.</li>
+      </ul>
+    </div>
+
+    <h2>1. Quién es responsable de tus datos</h2>
+    <p>
+      {% if responsible_name %}<strong>{{ responsible_name }}</strong> desarrolla la app Aportaciones y es responsable
+      de tus datos personales.{% else %}El equipo que desarrolla la app Aportaciones es responsable de tus datos
+      personales.{% endif %}
+      {% if responsible_address %}Su domicilio es: {{ responsible_address }}.{% else %}El nombre y el domicilio están
+      en la ficha de Aportaciones en Google Play.{% endif %}
+    </p>
+    <p>
+      {% if support_email %}Para cualquier asunto de privacidad escribe a
+      <a href="mailto:{{ support_email }}?subject=Privacidad">{{ support_email }}</a>.{% else %}Para cualquier asunto
+      de privacidad, usa el correo de contacto de la ficha de Aportaciones en Google Play.{% endif %}
+    </p>
+
+    <h2>2. Qué datos usamos</h2>
+    <h3>Los que nos das</h3>
+    <ul>
+      <li><strong>Cuenta:</strong> correo, nombre de usuario, nombre, apellido, foto y contraseña. La contraseña se guarda cifrada: nadie puede leerla. Si entras con Google, recibimos de Google tu nombre y tu correo.</li>
+      <li><strong>Perfil:</strong> redes sociales que agregues, temas que elijas e idioma. También qué versión de los términos de uso aceptaste y cuándo.</li>
+      <li><strong>Lo que publicas:</strong> aportaciones, historias, comentarios, publicaciones del foro y de grupos, testimonios, fotos, videos, archivos y etiquetas.</li>
+      <li><strong>Mensajes:</strong> los textos, fotos, videos y archivos que mandas en chats directos y de grupo.</li>
+      <li><strong>Ubicación precisa:</strong> solo si activas «Compartir desde mi ubicación» al publicar; se guarda redondeada a unos 100 metros. Para mostrarte en el mapa también pedimos tu ubicación, pero esa se queda en tu teléfono. Nunca la usamos con la app cerrada.</li>
+      <li><strong>Para pagarte tu saldo:</strong> el nombre del titular y la CLABE de tu cuenta, solo si pides un pago y con tu consentimiento expreso. Los ve únicamente quien administra los pagos.</li>
+      <li><strong>Reportes y bloqueos:</strong> lo que nos reportas sobre contenido o personas y a quién bloqueas.</li>
+    </ul>
+    <h3>Los que se generan al usar la app</h3>
+    <ul>
+      <li><strong>Actividad:</strong> likes, favoritos, guardados, a quién sigues, recomendaciones, historias que viste y perfiles que visitaste.</li>
+      <li><strong>Pagos:</strong> suscripciones y apoyos, con su monto, fecha, estado e identificador de compra. No recibimos ni guardamos los datos de tu tarjeta: los maneja Google Play o Stripe.</li>
+      <li><strong>Técnicos:</strong> dirección IP, tipo de dispositivo y, si activas las notificaciones, el identificador para enviártelas. También informes de fallas de la app, cuando están activados.</li>
+      <li><strong>En tu dispositivo:</strong> tu sesión, tus preferencias y una copia temporal de lo que viste, de hasta 24 horas, para que la app cargue más rápido.</li>
+    </ul>
+    <p>
+      No te pedimos datos sensibles, como salud, religión, opiniones políticas u orientación sexual. Si decides
+      publicarlos, otras personas podrán verlos: piénsalo antes de hacerlo.
+    </p>
+
+    <h2>3. Para qué los usamos</h2>
+    <h3>Necesario para que la app funcione</h3>
+    <ul>
+      <li>Crear tu cuenta, mantener tu sesión y recuperar tu contraseña.</li>
+      <li>Mostrar lo que publicas, entregar tus mensajes y ordenar tu inicio.</li>
+      <li>Cobrar y confirmar suscripciones y apoyos, calcular tu saldo y pagártelo.</li>
+      <li>Revisar reportes, evitar abusos y proteger la app.</li>
+      <li>Resolver fallas y responderte.</li>
+      <li>Cumplir obligaciones legales.</li>
+    </ul>
+    <h3>Solo con tu consentimiento</h3>
+    <ul>
+      <li>Publicar tu ubicación en una aportación y mostrarte en el mapa.</li>
+      <li>Enviarte notificaciones al teléfono.</li>
+      <li>Traducir mensajes, cuando lo pides o activas la traducción mientras escribes.</li>
+    </ul>
+    <p>No tomamos decisiones automáticas sobre ti ni usamos tus datos para publicidad.</p>
+
+    <h2>4. Qué ven las demás personas</h2>
+    <ul>
+      <li><strong>Público:</strong> tu nombre, usuario, foto, insignias y redes sociales, y lo que publicas sin ocultarlo ni limitarlo a un grupo privado. Una parte, como el inicio, puede verse sin tener cuenta. Si le agregaste ubicación, se ve en el mapa el punto redondeado a unos 100 metros.</li>
+      <li><strong>Tus likes y a quién sigues:</strong> otras personas con cuenta pueden verlos. Parte de tu actividad y tus favoritos se pueden hacer privados en tu perfil.</li>
+      <li><strong>Historias:</strong> quien la publicó ve quién la vio.</li>
+      <li><strong>Visitas al perfil:</strong> cada quien ve cuántas visitas tuvo en los últimos 30 días; con suscripción, también quién lo visitó. Si no quieres aparecer, activa el modo anónimo en «Visitas».</li>
+      <li><strong>Mensajes:</strong> los ven quienes participan en el chat. No están cifrados de extremo a extremo, y quien tenga el enlace directo de una foto, video o archivo puede abrirlo. No mandes por chat contraseñas ni documentos oficiales.</li>
+      <li><strong>Tu correo:</strong> solo lo ven tú y el equipo que administra la app.</li>
+      <li><strong>Reportes:</strong> el equipo que administra la app ve quién reportó y por qué. La persona reportada no.</li>
+      <li><strong>Bloqueos:</strong> no avisamos a la persona bloqueada ni mostramos tu lista a nadie. Quienes moderan la app pueden ver lo que publicas aunque los bloquees.</li>
+    </ul>
+
+    <h2>5. Con quién los compartimos</h2>
+    <p>No vendemos ni rentamos tus datos. Usamos estos servicios, que reciben solo lo necesario:</p>
+    <ul>
+      <li><strong>Render y Supabase:</strong> servidores, base de datos, fotos, videos y archivos.</li>
+      <li><strong>Google:</strong> inicio de sesión con Google, cobros de Google Play, entrega de notificaciones y mapas en el teléfono.</li>
+      <li><strong>Stripe:</strong> cobros fuera de Android. Recibe tu correo, tu usuario y los datos de pago que escribas en su página.</li>
+      <li><strong>Brevo:</strong> envío del código para recuperar tu contraseña.</li>
+      <li><strong>Expo:</strong> envío de notificaciones, con su título y su texto.</li>
+      <li><strong>{{ translation_provider }}:</strong> recibe el texto de los mensajes que se traducen, tuyos o recibidos.</li>
+      <li><strong>Sentry:</strong> informes de fallas, cuando están activados.</li>
+      <li><strong>UI Avatars:</strong> si alguien no tiene foto, genera una imagen con su nombre de usuario.</li>
+      <li><strong>OpenStreetMap y unpkg:</strong> el mapa en la versión web.</li>
+    </ul>
+    <p>
+      Algunos están fuera de México, por ejemplo en Estados Unidos. También podemos entregar datos si una ley o una
+      autoridad competente lo exige. Si algún día quisiéramos transferir tus datos a un tercero para otro fin, antes
+      te pediríamos tu consentimiento y podrías negarte.
+    </p>
+
+    <h2>6. Cuánto tiempo los guardamos y cómo se borran</h2>
+    <p>Los guardamos mientras tu cuenta exista. Puedes borrar lo que publicas en cualquier momento.</p>
+    <p>
+      Puedes eliminar tu cuenta desde tu perfil, en el menú de los tres puntos, o seguir los pasos de la página
+      <a href="{% url 'account-deletion-page' %}">Eliminar tu cuenta de Aportaciones</a>. Se borran tu perfil, lo que
+      publicaste, tus conversaciones y tus archivos. Puede conservarse:
+    </p>
+    <ul>
+      <li>Los comprobantes de pagos ya hechos, que guardan Stripe o Google Play por obligaciones legales y fiscales.</li>
+      <li>Los pagos de saldo que te hicimos: nombre, monto y fecha, sin tu CLABE, por obligaciones fiscales. Si dejaste uno pedido, la CLABE se borra al pagarlo.</li>
+      <li>Los reportes que otras personas hicieron y los registros técnicos necesarios por seguridad y para prevenir abusos.</li>
+      <li>Los grupos que creaste, para sus integrantes y sin tus publicaciones.</li>
+      <li>Copias de respaldo de nuestros proveedores, hasta que se reemplazan.</li>
+    </ul>
+
+    <h2>7. Cómo los protegemos</h2>
+    <p>
+      La conexión con la app va cifrada (HTTPS), las contraseñas se guardan cifradas, en el teléfono tu sesión se
+      guarda en el almacenamiento seguro y solo el equipo que administra la app entra a los datos. Ningún sistema es
+      perfecto: si ocurriera una vulneración que te afecte de forma significativa, te avisaremos de inmediato.
+    </p>
+
+    <h2>8. Cómo limitar el uso de tus datos</h2>
+    <ul>
+      <li>Quita la ubicación de una aportación al editarla, o retira el permiso en los ajustes de tu teléfono.</li>
+      <li>Desactiva las notificaciones en los ajustes de tu teléfono.</li>
+      <li>Oculta publicaciones, haz privadas tus listas, bloquea a quien quieras y activa el modo anónimo en «Visitas».</li>
+      <li>Puedes retirar tu consentimiento en cualquier momento por el mismo medio de contacto. Si es para algo necesario, quizá tengamos que cerrar tu cuenta.</li>
+    </ul>
+
+    <h2>9. Tus derechos (ARCO)</h2>
+    <p>
+      Puedes pedir <strong>acceso</strong> a tus datos, <strong>rectificarlos</strong>, <strong>cancelarlos</strong>
+      (borrarlos) u <strong>oponerte</strong> a su uso. Varias cosas las haces tú desde la app: editar tu perfil,
+      borrar publicaciones o eliminar tu cuenta. Para lo demás,
+      {% if support_email %}escribe a <a href="mailto:{{ support_email }}?subject=Derechos%20ARCO">{{ support_email }}</a>{% else %}escribe al correo de contacto de la ficha en Google Play{% endif %} con:
+    </p>
+    <ul>
+      <li>Tu nombre y un medio para responderte.</li>
+      <li>Algo que acredite tu identidad o, en su caso, la de quien te representa. Escribir desde el correo de tu cuenta ayuda.</li>
+      <li>Qué derecho quieres ejercer y sobre qué datos. Si es una corrección, el dato correcto y lo que lo respalde.</li>
+    </ul>
+    <p>
+      Te responderemos en un máximo de 20 días hábiles y, si procede, lo haremos efectivo en los 15 días hábiles
+      siguientes. Esos plazos pueden ampliarse una sola vez por un periodo igual si el caso lo justifica. Si no
+      quedas conforme, puedes acudir a la Secretaría Anticorrupción y Buen Gobierno.
+    </p>
+
+    <h2>10. Menores de edad</h2>
+    <p>
+      Aportaciones es para personas de 13 años o más. Si tienes menos de 18, úsala y paga solo con permiso de tu
+      madre, padre o tutor. Si sabes que alguien menor de 13 años tiene una cuenta, avísanos y la eliminaremos. Las
+      normas de protección de menores están en los
+      <a href="{% url 'terms-page' %}#proteccion-menores">términos de uso</a>.
+    </p>
+
+    <h2>11. Cambios a esta política</h2>
+    <p>
+      Publicaremos aquí cualquier cambio, con su nueva fecha. Si es importante, también te avisaremos en la app o por
+      correo antes de que se aplique.
+    </p>
+  </main>
+</body>
+</html>

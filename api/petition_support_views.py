@@ -14,6 +14,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from . import blocks
 from .google_play import play_configured
 from .models import PetitionSupport
 from .petition_supports import is_petition, start_support_checkout, support_summary, sync_support, to_mxn_cents
@@ -21,7 +22,7 @@ from .serializers import ProfileSerializer, file_to_abs_url
 from .subscription_serializers import PetitionSupportRequestSerializer, PetitionSupportSerializer
 from .subscription_views import _DONE_PAGE, _STRIPE_FAILED, _UNAVAILABLE
 from .subscriptions import SubscriptionsUnavailable, stripe_configured
-from .views import visible_tasks_for
+from .views import _mark_app_account, visible_tasks_for
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -79,7 +80,7 @@ def petition_support_sync(request, pk):
         return Response(_STRIPE_FAILED, status=status.HTTP_502_BAD_GATEWAY)
     return Response({
         "support": PetitionSupportSerializer(local).data,
-        "support_total": support_summary(local.task.petition_supports.all()),
+        "support_total": support_summary(local.task.petition_supports.all(), request.user),
     })
 
 
@@ -91,7 +92,9 @@ def petition_supporters(request, task_id):
     if task is None:
         return Response(_NOT_PETITION, status=status.HTTP_400_BAD_REQUEST)
     supports = list(
-        task.petition_supports.filter(status=PetitionSupport.STATUS_PAID)
+        blocks.exclude_blocked(
+            task.petition_supports.filter(status=PetitionSupport.STATUS_PAID), request.user, "supporter",
+        )
         .select_related("supporter__profile")
         .prefetch_related("supporter__fixed_images")
     )
@@ -116,7 +119,7 @@ def petition_supporters(request, task_id):
             "user_image": file_to_abs_url(latest, request),
             "profile": ProfileSerializer(profile).data if profile else None,
         })
-    return Response({"supporters": out, "support_total": support_summary(supports)})
+    return Response({"supporters": _mark_app_account(out, request), "support_total": support_summary(supports, request.user)})
 
 
 @require_GET
@@ -159,6 +162,7 @@ def _supports_of(user, viewer):
         .filter(Q(task__is_hidden=False) | Q(task__user=viewer))
         .select_related("task__user")
     )
+    paid = blocks.exclude_blocked(paid, viewer, "task__user")
 
     given = {}
     for support in paid.filter(supporter=user).order_by("-paid_at", "-created_at"):
@@ -211,5 +215,5 @@ def my_petition_supports(request):
 @permission_classes([IsAuthenticated])
 def user_petition_supports(request, user_id):
     """Apoyos de otro perfil. Es público: cada petición ya muestra quién la apoyó y cuánto."""
-    user = get_object_or_404(User, pk=user_id, is_active=True)
+    user = blocks.person_or_404(request.user, user_id, is_active=True)
     return Response({"user": {"id": str(user.pk), "username": user.username}, **_supports_of(user, request.user)})

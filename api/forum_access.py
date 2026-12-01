@@ -6,11 +6,12 @@
   - followers: quienes siguen al autor.
   - subscribers: quienes tienen una suscripción de pago activa al autor.
   - invited: solo las personas invitadas (`invited_users`).
-El autor y el staff siempre lo ven.
+El autor y el staff siempre lo ven. Con un bloqueo de por medio, nadie (ver blocks.py).
 """
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
+from . import blocks
 from . import models as ms
 
 
@@ -20,6 +21,7 @@ def _is_staff(user):
 
 def visible_forum_posts(queryset, user):
     """Filtra posts del foro (raíz) a los que `user` tiene acceso."""
+    queryset = blocks.exclude_blocked(queryset, user, "user")
     if _is_staff(user):
         return queryset
     if not getattr(user, "is_authenticated", False):
@@ -55,4 +57,6 @@ def forum_root(post):
 def can_view_post(post, user):
     """¿`user` puede ver este post o respuesta? Se decide por el post raíz."""
     root = forum_root(post)
+    if post.pk != root.pk and not blocks.exclude_blocked(ms.Postt.objects.filter(pk=post.pk), user, "user").exists():
+        return False
     return visible_forum_posts(ms.Postt.objects.filter(pk=root.pk), user).exists()

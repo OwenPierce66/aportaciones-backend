@@ -16,6 +16,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from . import blocks
 from . import google_play as gp
 from .models import PetitionSupport, Subscription
 from .petition_supports import support_summary
@@ -58,7 +59,8 @@ def play_subscription_start(request):
     """
     if not gp.play_configured():
         return Response(_UNAVAILABLE, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-    recipient = get_object_or_404(User, pk=request.data.get("recipient_id") or request.user.pk, is_active=True)
+    recipient = blocks.person_or_404(request.user, request.data.get("recipient_id") or request.user.pk, is_active=True)
+    blocks.require_not_blocked(request.user, recipient)
     already = Subscription.objects.filter(
         subscriber=request.user,
         recipient=recipient,
@@ -137,7 +139,7 @@ def play_support_confirm(request, pk):
         return Response(_PLAY_FAILED, status=status.HTTP_502_BAD_GATEWAY)
     body = {
         "support": PetitionSupportSerializer(local).data,
-        "support_total": support_summary(local.task.petition_supports.all()),
+        "support_total": support_summary(local.task.petition_supports.all(), request.user),
     }
     if local.status == PetitionSupport.STATUS_PENDING:
         return Response({**_PENDING, **body}, status=status.HTTP_202_ACCEPTED)

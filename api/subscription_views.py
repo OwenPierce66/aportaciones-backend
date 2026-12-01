@@ -15,6 +15,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from . import blocks
+from . import earnings
 from . import google_play as gp
 from .models import Profile, Subscription
 from .petition_supports import handle_support_event
@@ -73,7 +75,8 @@ def subscription_checkout(request):
     serializer = CheckoutRequestSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
-    recipient = get_object_or_404(User, pk=data.get("recipient_id") or request.user.pk, is_active=True)
+    recipient = blocks.person_or_404(request.user, data.get("recipient_id") or request.user.pk, is_active=True)
+    blocks.require_not_blocked(request.user, recipient)
 
     already = Subscription.objects.filter(
         subscriber=request.user,
@@ -135,7 +138,7 @@ def my_subscriptions(request):
 def user_subscriptions(request, user_id):
     """Suscripciones de otro perfil, solo lectura: las activas que recibe (lo que ya suma
     su insignia) y las que regala a otros perfiles (que se ven en el perfil de quien las recibe)."""
-    user = get_object_or_404(User, pk=user_id, is_active=True)
+    user = blocks.person_or_404(request.user, user_id, is_active=True)
     active = Subscription.objects.select_related("subscriber", "recipient").filter(
         status__in=Subscription.ACTIVE_STATUSES,
         current_period_end__gt=timezone.now(),
@@ -153,7 +156,7 @@ def user_subscriptions(request, user_id):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def subscription_status(request, user_id):
-    user = get_object_or_404(User, pk=user_id)
+    user = blocks.person_or_404(request.user, user_id)
     mine = (
         Subscription.objects.select_related("subscriber", "recipient")
         .filter(
@@ -168,6 +171,8 @@ def subscription_status(request, user_id):
         "user_id": str(user.pk),
         **_summary(user.pk),
         "my_subscription": SubscriptionSerializer(mine).data if mine else None,
+        # Lo que se descuenta de lo que se le paga a otro perfil.
+        "commission_percent": f"{earnings.commission_percent().normalize():f}",
         "stripe_enabled": stripe_configured(),
         "play_enabled": gp.play_configured(),
     })
@@ -238,6 +243,7 @@ def stripe_webhook(request):
         # Las suscripciones y los apoyos a peticiones comparten el endpoint.
         handle_webhook_event(event)
         handle_support_event(event)
+        earnings.handle_stripe_event(event)
     except stripe.StripeError:
         # Stripe reintenta los webhooks que no responden 2xx.
         logger.exception("Falló el webhook %s", event["type"])

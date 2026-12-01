@@ -27,7 +27,7 @@
     <ol>
       <li>Abre tu perfil y toca el menú de los tres puntos.</li>
       <li>Toca <strong>Eliminar cuenta</strong>.</li>
-      <li>Escribe tu contraseña y confirma. Se elimina al momento.</li>
+      <li>Escribe tu contraseña, o confirma con Google si entras con Google. Se elimina al momento.</li>
     </ol>
     {% if support_email %}
     <h2>Sin la app</h2>
@@ -47,7 +47,9 @@
     <h2>Qué se conserva</h2>
     <p>
       Los grupos que creaste siguen para sus integrantes, sin tus publicaciones. Los comprobantes
-      de pagos ya hechos los conserva Stripe, nuestro procesador de pagos.
+      de pagos ya hechos los conserva quien los procesó: Stripe o Google Play. Si tienes saldo por
+      cobrar, pide tu pago antes: lo que no hayas pedido se pierde. Más detalles en la
+      <a href="{% url 'privacy-policy-page' %}">política de privacidad</a>.
     </p>
   </main>
 </body>

@@ -1,3 +1,4 @@
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
@@ -6,10 +7,21 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from . import app_like_requests
+from . import app_like_requests, blocks
 from .models import Notification
 from .notification_serializers import NotificationSerializer
 from .notifications import ensure_story_expiry_notifications
+
+
+def _visible_notifications(user):
+    """Sus avisos, sin los de personas bloqueadas (los de trabajo sí)."""
+    mine = Notification.objects.filter(recipient=user)
+    hidden = blocks.hidden_ids(user)
+    if hidden:
+        mine = mine.exclude(
+            Q(actor_id__in=hidden) & ~Q(notification_type__in=blocks.WORK_NOTIFICATIONS)
+        )
+    return mine
 
 
 class NotificationPagination(PageNumberPagination):
@@ -25,9 +37,7 @@ class NotificationListView(generics.ListAPIView):
 
     def get_queryset(self):
         ensure_story_expiry_notifications(self.request.user)
-        notifications = Notification.objects.filter(
-            recipient=self.request.user
-        ).select_related("actor").prefetch_related("actor__fixed_images")
+        notifications = _visible_notifications(self.request.user).select_related("actor").prefetch_related("actor__fixed_images")
         if self.request.query_params.get("unread", "").lower() in {
             "1",
             "true",
@@ -41,10 +51,7 @@ class NotificationListView(generics.ListAPIView):
 @permission_classes([IsAuthenticated])
 def unread_count(request):
     ensure_story_expiry_notifications(request.user)
-    count = Notification.objects.filter(
-        recipient=request.user,
-        is_read=False,
-    ).count()
+    count = _visible_notifications(request.user).filter(is_read=False).count()
     return Response({"unread_count": count})
 
 

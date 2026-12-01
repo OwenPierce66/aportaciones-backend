@@ -8,7 +8,10 @@ from rest_framework_simplejwt.views import (
 )
 
 from . import account
+from . import blocks
+from . import earning_views
 from . import google_auth
+from . import terms_views
 from .login import LoginSerializer
 from . import push_views
 from . import subscription_views
@@ -24,6 +27,7 @@ from . import task_map
 from . import mentions
 from . import save_collections
 from . import task_save_views
+from . import feed_topics
 # ─── Vistas JWT con throttling propio ────────────────────────────────────────
 class ThrottledLoginView(TokenObtainPairView):
     serializer_class = LoginSerializer
@@ -52,6 +56,11 @@ urlpatterns = [
     path('auth/password-reset/', account.password_reset_request, name='password-reset'),
     path('auth/password-reset/confirm/', account.password_reset_confirm, name='password-reset-confirm'),
     path('eliminar-cuenta/', account.account_deletion_page, name='account-deletion-page'),
+    path('privacidad/', account.privacy_policy_page, name='privacy-policy-page'),
+    path('terminos/', terms_views.terms_page, name='terms-page'),
+    path('users/me/accept-terms/', terms_views.accept_terms, name='accept-terms'),
+    path('users/me/blocked/', blocks.blocked_people, name='blocked-people'),
+    path('users/<uuid:user_id>/block/', blocks.user_block, name='user-block'),
     path('users/me/delete/', account.delete_account, name='user-delete'),
     path('users/me/', views.UserMeView.as_view(), name='user-me'),
     path('users/me/tasks/', views.UserMyTasksView.as_view(), name='user-my-tasks'),
@@ -163,6 +172,7 @@ urlpatterns = [
     path('categories/reorder/', views.reorder_categoryp, name='category-p-reorder'),
     path('categories/user/<uuid:user_id>/', views.list_categoryp_for_user, name='category-p-list-for-user'),
     path('categories/visibility/', views.personal_filter_visibility, name='category-p-visibility'),
+    path('feed-topics/', feed_topics.feed_topics, name='feed-topics'),
     path('new-categories/', views.new_category_list_create, name='new-category-list-create'),
     path('new-categories/<int:pk>/', views.new_category_detail, name='new-category-detail'),
 
@@ -199,6 +209,12 @@ urlpatterns = [
     path('groups/<uuid:group_id>/tasks/', group_views.group_tasks, name='group-tasks'),
     path('groups/<uuid:group_id>/tasks/pending/', group_views.group_pending_tasks, name='group-pending-tasks'),
     path('groups/<uuid:group_id>/tasks/<uuid:task_id>/review/', group_views.group_task_review, name='group-task-review'),
+    # Saldo de los perfiles; ver api/earnings.py.
+    path('earnings/', earning_views.my_earnings, name='earnings'),
+    path('earnings/payouts/', earning_views.request_payout, name='payout-request'),
+    path('earnings/payouts/<uuid:pk>/', earning_views.cancel_payout, name='payout-cancel'),
+    path('admin/payouts/', earning_views.admin_payouts, name='admin-payouts'),
+    path('admin/payouts/<uuid:pk>/', earning_views.admin_review_payout, name='admin-payout-review'),
     path('subscriptions/', subscription_views.my_subscriptions, name='subscription-list'),
     path('subscriptions/checkout/', subscription_views.subscription_checkout, name='subscription-checkout'),
     path('subscriptions/checkout/done/', subscription_views.subscription_checkout_done, name='subscription-checkout-done'),

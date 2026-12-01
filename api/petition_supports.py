@@ -32,14 +32,20 @@ def to_mxn_cents(amount_cents, currency):
     return amount_cents
 
 
-def support_summary(supports):
-    """Total en MXN y personas distintas que apoyaron, a partir de los apoyos pagados."""
+def support_summary(supports, viewer=None):
+    """Total en MXN y personas distintas que apoyaron, a partir de los apoyos pagados.
+
+    Con `viewer`, `supported_by_me` dice si esa persona ya apoyó (el billete se pinta, como el
+    corazón de un like)."""
     paid = [s for s in supports if s.status == PetitionSupport.STATUS_PAID]
     total_cents = sum(to_mxn_cents(s.amount_cents, s.currency) for s in paid)
-    return {
+    summary = {
         "amount_mxn": f"{Decimal(total_cents) / 100:.2f}",
         "supporters_count": len({s.supporter_id for s in paid}),
     }
+    if viewer is not None and getattr(viewer, "is_authenticated", False):
+        summary["supported_by_me"] = any(s.supporter_id == viewer.pk for s in paid)
+    return summary
 
 
 def start_support_checkout(*, supporter, task, amount_cents, currency, success_url, cancel_url):

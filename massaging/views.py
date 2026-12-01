@@ -16,6 +16,7 @@ User = get_user_model()
 
 import logging
 
+from api import blocks
 from api.upload_validation import validate_chat_uploads
 from .translation_views import save_sender_translation
 
@@ -38,8 +39,11 @@ from .serializers import (
 )
 
 
+CANNOT_MESSAGE = "No puedes escribirle a esta persona."
+
+
 def _sender_name(user):
-    return user.username or f"{user.first_name} {user.last_name}".strip() or user.email
+    return user.public_name
 
 
 def _message_preview(message):
@@ -155,6 +159,7 @@ class UnifiedConversationsView(APIView):
 
     def get(self, request, format=None):
         user = request.user
+        hidden = blocks.hidden_ids(user)
         direct_qs = (
             Message.objects.annotate(
                 has_attachment=Exists(
@@ -162,6 +167,8 @@ class UnifiedConversationsView(APIView):
                 )
             )
             .filter(Q(sender=user) | Q(receiver=user))
+            # Los chats con personas bloqueadas vuelven a salir al desbloquearlas.
+            .exclude(Q(sender__in=hidden) | Q(receiver__in=hidden))
             .select_related(
                 "sender",
                 "receiver",
@@ -220,6 +227,7 @@ class UnifiedConversationsView(APIView):
                 )
             )
             .filter(group_id__in=group_ids)
+            .exclude(sender__in=hidden)
             .select_related("sender")
             .order_by("-timestamp", "-id")
         )
@@ -292,6 +300,7 @@ class UnifiedConversationsView(APIView):
 @permission_classes([IsAuthenticated])
 def like_unlike_message(request, message_id):
     message = get_object_or_404(Message, id=message_id)
+    blocks.require_not_blocked(request.user, message.sender_id)
     like, created = MessageLike.objects.get_or_create(user=request.user, message=message)
     if not created:
         like.delete()
@@ -303,7 +312,7 @@ def like_unlike_message(request, message_id):
 @permission_classes([IsAuthenticated])
 def users_who_liked_message(request, message_id):
     message = get_object_or_404(Message, id=message_id)
-    users = [like.user for like in message.likes.all()]
+    users = [like.user for like in blocks.exclude_blocked(message.likes, request.user, "user")]
     serializer = UserSerializer(users, many=True)
     return Response(serializer.data)
 
@@ -312,7 +321,7 @@ def users_who_liked_message(request, message_id):
 @permission_classes([IsAuthenticated])
 def user_list(request):
     try:
-        users = User.objects.all()
+        users = blocks.exclude_blocked(User.objects.all(), request.user, "pk")
         serializer = UserSerializer(users, many=True, context={"request": request})
         return Response(serializer.data)
     except Exception as e:
@@ -395,6 +404,8 @@ def message_list(request):
             )
 
         receiver = get_object_or_404(User, id=receiver_id)
+        if blocks.are_blocked(request.user, receiver):
+            return Response({"error": CANNOT_MESSAGE, "code": "blocked"}, status=status.HTTP_403_FORBIDDEN)
 
         # 2) Datos simples
         content = request.data.get('content', '')
@@ -465,6 +476,7 @@ def create_group(request):
 
     member_users = {
         member.id: member for member in serializer.validated_data.get("members", [])
+        if not blocks.are_blocked(request.user, member)
     }
     member_users[request.user.id] = request.user
 
@@ -509,6 +521,7 @@ def add_member(request, group_id):
         return Response({'error': 'user_id requerido'}, status=status.HTTP_400_BAD_REQUEST)
 
     user = get_object_or_404(User, id=user_id)
+    blocks.require_not_blocked(request.user, user)
     GroupMembership.objects.get_or_create(user=user, group=group)
     return Response({'status': 'member added'}, status=status.HTTP_200_OK)
 
@@ -613,7 +626,7 @@ def group_messages(request, group_id):
     messages = GroupMessage.objects.filter(
         group=group,
         timestamp__lte=opened_at,
-    ).prefetch_related('translations').order_by('-timestamp', '-id')
+    ).exclude(sender__in=blocks.hidden_ids(request.user)).prefetch_related('translations').order_by('-timestamp', '-id')
     # Paginación opcional: sin `page` se devuelve el historial completo
     # (compatibilidad con clientes antiguos).
     if 'page' in request.query_params:

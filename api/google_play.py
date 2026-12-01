@@ -44,6 +44,7 @@ from django.utils.dateparse import parse_datetime
 from .models import PetitionSupport, Subscription
 from .petition_supports import notify_support_paid
 from .subscriptions import after_status_change
+from .earnings import record_play_gift, reverse_play
 
 logger = logging.getLogger(__name__)
 
@@ -333,6 +334,7 @@ def _apply_subscription(local, data, token):
 
 def _apply_gift(local, data, token):
     state = data.get("purchaseState")
+    just_paid = False
     with transaction.atomic():
         local = Subscription.objects.select_for_update().get(pk=local.pk)
         was_active = local.is_active
@@ -343,10 +345,13 @@ def _apply_gift(local, data, token):
                 # El mes cuenta desde que el pago se completa (un pago en efectivo tarda días).
                 local.status = "active"
                 local.current_period_end = timezone.now() + relativedelta(months=1)
+                just_paid = True
             elif state == PRODUCT_CANCELED:
                 local.status = "canceled"
         local.play_checked_at = timezone.now()
         local.save()
+        if just_paid:
+            record_play_gift(local, data)
     after_status_change(local, was_active)
     if state == PRODUCT_PURCHASED and data.get("acknowledgementState") == 0:
         _acknowledge("products", local.play_product_id, token)
@@ -500,6 +505,7 @@ def handle_voided(token):
         local.status = "canceled"
         local.auto_renew = False
         local.save(update_fields=["status", "auto_renew", "updated_at"])
+        reverse_play(local)
         touched = after_status_change(local, was_active)
     for local in PetitionSupport.objects.filter(play_purchase_token=token):
         local.status = PetitionSupport.STATUS_REFUNDED

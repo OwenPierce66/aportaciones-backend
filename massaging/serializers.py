@@ -44,13 +44,13 @@ class UserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["id", "username", "name", "email", "image", "profile_image", "avatar"]
+        fields = ["id", "username", "name", "image", "profile_image", "avatar"]
 
     def get_name(self, obj):
         full_name = " ".join(
             part for part in (obj.first_name, obj.last_name) if part
         ).strip()
-        return full_name or obj.username or obj.email
+        return full_name or obj.public_name
 
     def _get_any_image_field(self, obj):
         """

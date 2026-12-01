@@ -4,6 +4,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Case, Count, IntegerField, OuterRef, Q, Subquery, Value, When
 from django.conf import settings
+from . import blocks
 from . import models as ms
 from .app_account import app_account_id_for
 from .upload_validation import validate_image_upload, validate_video_upload
@@ -341,10 +342,10 @@ class SimpleUserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
+        # Sin correo: así se ve una persona ante las demás. El propio lo manda UserMeView.
         fields = [
             "id",
             "username",
-            "email",
             "first_name",
             "last_name",
             "profile",
@@ -524,6 +525,9 @@ class pFavoritoSerializer(serializers.ModelSerializer):
 
 class RecursiveCommentSerializer(serializers.Serializer):
     """Serializer recursivo para comentarios anidados"""
+    class Meta:
+        list_serializer_class = blocks.VisiblePeopleList
+
     def to_representation(self, value):
         serializer = NewPeticionCommentSerializer(value, context=self.context)
         return serializer.data
@@ -608,9 +612,9 @@ class AttachmentAportacionMixin(serializers.Serializer):
     def get_aportacion_info(self, obj):
         """Datos mínimos de la publicación guardada adjunta (None si no hay)."""
         task = obj.aportacion
-        if task is None:
-            return None
         request = self.context.get("request")
+        if task is None or task.user_id in blocks.hidden_ids_for(request):
+            return None
         owner = task.user
         return {
             "id": str(task.id),
@@ -659,7 +663,7 @@ class MessageExtrasMixin(AttachmentAportacionMixin):
         return [{"id": str(user.id), "username": user.username} for user in obj.tagged_users.all()]
 
     def _tag(self, instance, tagged_ids, actor):
-        users = list(User.objects.filter(id__in=tagged_ids).exclude(pk=actor.pk))
+        users = list(blocks.without_blocked(User.objects.filter(id__in=tagged_ids), actor).exclude(pk=actor.pk))
         before = set(instance.tagged_users.values_list("id", flat=True))
         instance.tagged_users.set(users)
         new_users = [user for user in users if user.pk not in before]
@@ -700,6 +704,7 @@ class NewPeticionCommentSerializer(AttachmentAportacionMixin, serializers.ModelS
 
     class Meta:
         model = ms.NewPeticionCommentPost
+        list_serializer_class = blocks.VisiblePeopleList
         fields = [
             "id",
             "created_by",
@@ -791,6 +796,8 @@ class TaskSerializer(serializers.ModelSerializer):
     # Cuántas veces la adjuntaron en comentarios, el foro o compartidas ("citada").
     citations_count = serializers.SerializerMethodField()
     comments_count = serializers.SerializerMethodField()
+    # Cuántos de sus comentarios (y respuestas) llevan una aportación adjunta.
+    aportacion_comments_count = serializers.SerializerMethodField()
     # ✅ FIX: Especificamos que el campo 'comments' debe leer de la relación 'post_comments' del modelo Task.
     comments = NewPeticionCommentSerializer(source='post_comments', many=True, read_only=True)
     subtasks = SubTaskSerializer(many=True, read_only=True)
@@ -824,7 +831,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "id", "user", "share_count", "created_at",
             "is_story", "story_saved", "story_prompted",
             "group_status", "group_reviewed_by", "group_reviewed_at",
-            "testimonial_status",
+            "testimonial_status", "hidden_by_admin",
         ]
 
     def _series_visible(self):
@@ -925,6 +932,8 @@ class TaskSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         if instance is None and getattr(getattr(request, "user", None), "pk", None) == recipient.pk:
             raise serializers.ValidationError({"testimonial_for": "No puedes escribir un testimonio en tu propio perfil."})
+        if instance is None and blocks.are_blocked(getattr(request, "user", None), recipient):
+            raise serializers.ValidationError({"testimonial_for": blocks.NOT_AVAILABLE})
         if attrs.get("group") is not None:
             raise serializers.ValidationError({"group": "Un testimonio no se publica en un grupo."})
         attrs["pch"] = ms.TESTIMONIAL_PCH
@@ -996,7 +1005,8 @@ class TaskSerializer(serializers.ModelSerializer):
         supports = obj.petition_supports.all()
         if not is_prefetched(obj, "petition_supports"):
             supports = supports.filter(status=ms.PetitionSupport.STATUS_PAID)
-        return support_summary(supports)
+        request = self.context.get("request")
+        return support_summary(supports, getattr(request, "user", None))
 
     def get_app_has_liked(self, obj):
         """¿Ya di mi like como la App? Solo para staff y superadmins (menú "Like de la App").
@@ -1100,7 +1110,8 @@ class TaskSerializer(serializers.ModelSerializer):
 
         task_key = str(obj.id)
         if task_key not in self._sorted_shared_instances_cache:
-            shared_instances = list(obj.shared_instances.all())
+            hidden = blocks.hidden_ids_for(self.context.get("request"))
+            shared_instances = [share for share in obj.shared_instances.all() if share.shared_by_id not in hidden]
             shared_instances.sort(key=lambda share: (share.created_at, str(share.id)))
             self._sorted_shared_instances_cache[task_key] = shared_instances
         return self._sorted_shared_instances_cache[task_key]
@@ -1177,6 +1188,8 @@ class TaskSerializer(serializers.ModelSerializer):
 
     def _count_nested_comments(self, comment):
         """Cuenta un comentario y todas sus respuestas recursivamente"""
+        if comment.created_by_id in blocks.hidden_ids_for(self.context.get("request")):
+            return 0
         count = 1  # Contar el comentario actual
         replies = comment.replies.all()  # Acceder a las respuestas anidadas (usa prefetch si existe)
         for reply in replies:
@@ -1219,6 +1232,10 @@ class TaskSerializer(serializers.ModelSerializer):
 
     def get_reposts_count(self, obj):
         return related_count(obj, "reposts")
+
+    def get_aportacion_comments_count(self, obj):
+        # Se filtra en Python para reutilizar el prefetch de `post_comments`.
+        return sum(1 for comment in obj.post_comments.all() if comment.aportacion_id)
 
     def get_citations_count(self, obj):
         return sum(
@@ -1284,6 +1301,8 @@ class SharedTaskSerializer(serializers.ModelSerializer):
         return total
 
     def _count_nested_comments(self, comment):
+        if comment.created_by_id in blocks.hidden_ids_for(self.context.get("request")):
+            return 0
         count = 1
         for child in comment.replies.all():
             count += self._count_nested_comments(child)
@@ -1358,6 +1377,8 @@ class PosttSerializer(MessageExtrasMixin, serializers.ModelSerializer):
 
     class Meta:
         model = ms.Postt
+        list_serializer_class = blocks.VisiblePeopleList
+        person_field = "user_id"
         fields = [
             "id", "title", "content", "categories", "user", "parent", "replies", "created_at", "likes_count",
             "has_liked", "attachment", "attachment_url", "attachment_type", "aportacion", "aportacion_info",
@@ -1433,7 +1454,8 @@ class PosttSerializer(MessageExtrasMixin, serializers.ModelSerializer):
     def _invite(self, instance, invited_ids, actor):
         from .notifications import create_notification
 
-        users = list(User.objects.filter(id__in=invited_ids, is_active=True).exclude(pk=actor.pk))
+        invited = User.objects.filter(id__in=invited_ids, is_active=True)
+        users = list(blocks.without_blocked(invited, actor).exclude(pk=actor.pk))
         before = set(instance.invited_users.values_list("id", flat=True))
         instance.invited_users.set(users)
         for user in users:
@@ -1517,6 +1539,9 @@ class PosttSerializer(MessageExtrasMixin, serializers.ModelSerializer):
 
 class RecursiveSharedCommentSerializer(serializers.Serializer):
     """Serializer recursivo para comentarios anidados de tareas compartidas"""
+    class Meta:
+        list_serializer_class = blocks.VisiblePeopleList
+
     def to_representation(self, value):
         serializer = SharedTaskCommentSerializer(value, context=self.context)
         return serializer.data
@@ -1554,6 +1579,7 @@ class SharedTaskCommentSerializer(MessageExtrasMixin, serializers.ModelSerialize
 
     class Meta:
         model = ms.SharedTaskComment
+        list_serializer_class = blocks.VisiblePeopleList
         fields = [
             "id",
             "created_by",
@@ -1629,6 +1655,8 @@ class SharedTaskDetailSerializer(serializers.ModelSerializer):
 
     def _count_nested_comments(self, comment):
         """Cuenta comentarios anidados recursivamente"""
+        if comment.created_by_id in blocks.hidden_ids_for(self.context.get("request")):
+            return 0
         count = 1
         for child in comment.replies.all():
             count += self._count_nested_comments(child)

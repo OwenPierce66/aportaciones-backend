@@ -73,6 +73,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_staff = models.BooleanField(_("is staff"), default=False)
     date_joined = models.DateTimeField(_("date joined"), default=timezone.now)
     updated_at = models.DateTimeField(_("last updated"), auto_now=True)
+    # Qué versión de los términos de uso aceptó y cuándo (ver terms.py).
+    terms_version = models.CharField(_("accepted terms version"), max_length=20, blank=True, default="")
+    terms_accepted_at = models.DateTimeField(_("terms accepted at"), null=True, blank=True)
 
     objects = UserManager()
 
@@ -87,6 +90,11 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return self.email
+
+    @property
+    def public_name(self):
+        """Cómo se le nombra ante los demás: nunca por su correo."""
+        return self.username or f"{self.first_name} {self.last_name}".strip() or "Usuario"
 
 
 class Profile(TimeStampedModel):
@@ -126,6 +134,15 @@ class Profile(TimeStampedModel):
     feed_public = models.BooleanField(_("let others view my feed"), default=False)
     # Visitar perfiles sin aparecer en sus visitas (ver profile_visits.py).
     anonymous_visits = models.BooleanField(_("visit profiles anonymously"), default=False)
+    # Temas que eligió para su feed la primera vez que entró (ver feed_topics.py).
+    # None = todavía no los elige; [] = los saltó.
+    feed_topics = models.JSONField(_("feed topics"), null=True, blank=True, default=None)
+    # Con qué empieza el Inicio al abrir la app: "general" (todo) o "temas" (Mis temas).
+    # Se elige en el menú de 3 puntos del perfil propio (ver feed_topics.py).
+    feed_start_mode = models.CharField(
+        _("home feed start mode"), max_length=10, default="general",
+        choices=[("general", "General"), ("temas", "Mis temas")],
+    )
     language = models.CharField(
         _("language"), max_length=10, default="es",
         help_text=_("Idioma al que el traductor de mensajes traduce para esta persona."),
@@ -243,6 +260,33 @@ class Follow(TimeStampedModel):
             models.CheckConstraint(
                 condition=~models.Q(follower=models.F("following")),
                 name="prevent_self_follow",
+            ),
+        ]
+
+
+class UserBlock(TimeStampedModel):
+    """`blocker` bloqueó a `blocked`: dejan de verse en las dos direcciones (ver blocks.py)."""
+    blocker = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="blocks_made",
+    )
+    blocked = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="blocks_received",
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["blocker", "blocked"],
+                name="unique_user_block",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(blocker=models.F("blocked")),
+                name="prevent_self_block",
             ),
         ]
 
@@ -456,6 +500,9 @@ class Task(TimeStampedModel):
     # Modo oculto: solo su dueño la ve, en su perfil, como vista previa de
     # cómo quedaría publicada. Al quitarlo se publica para todos.
     is_hidden = models.BooleanField(_("hidden"), default=False)
+    # La ocultó un admin (moderación): su dueño la sigue viendo, pero solo un admin
+    # puede volver a publicarla.
+    hidden_by_admin = models.BooleanField(_("hidden by an admin"), default=False)
     # "Compartir desde mi ubicación": dónde estaba su autor al publicarla (redondeado a
     # unos 100 m, ver TaskSerializer._validate_location). Las que la tienen salen en el mapa.
     latitude = models.FloatField(null=True, blank=True)
@@ -1137,6 +1184,87 @@ class Subscription(TimeStampedModel):
 
     def __str__(self):
         return f"Subscription({self.subscriber_id} -> {self.recipient_id}, {self.amount_cents} {self.currency})"
+
+
+class ProfileEarning(TimeStampedModel):
+    """Lo que le toca a `user` de un cobro real: alguien le pagó una suscripción.
+
+    Los montos, salvo `gross_cents`, son centavos de peso. `net_cents` es lo que queda después
+    de la parte de Stripe o Google y de la comisión; `refunded_cents`, lo que de eso se devolvió.
+    Ver api/earnings.py.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="earnings")
+    # Si quien pagó borra su cuenta, el saldo del perfil se queda.
+    payer = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="earnings_given",
+    )
+    subscription = models.ForeignKey(
+        Subscription, null=True, blank=True, on_delete=models.SET_NULL, related_name="earnings",
+    )
+    provider = models.CharField(max_length=16, choices=Subscription.PROVIDER_CHOICES)
+    # El cobro: el PaymentIntent de Stripe o el pedido de Google Play.
+    reference = models.CharField(max_length=255)
+    gross_cents = models.PositiveIntegerField()
+    currency = models.CharField(max_length=3)
+    gross_mxn_cents = models.PositiveIntegerField()
+    fee_cents = models.PositiveIntegerField()
+    commission_cents = models.PositiveIntegerField()
+    net_cents = models.PositiveIntegerField()
+    refunded_cents = models.PositiveIntegerField(default=0)
+    disputed = models.BooleanField(default=False)
+    charged_at = models.DateTimeField()
+    available_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-charged_at"]
+        indexes = [models.Index(fields=["user", "available_at"], name="earning_user_available_idx")]
+        constraints = [
+            models.UniqueConstraint(fields=["provider", "reference"], name="unique_earning_charge"),
+        ]
+
+
+class EarningPayout(TimeStampedModel):
+    """Pago del saldo de un perfil: lo pide su dueño y un superadministrador lo transfiere por fuera.
+
+    Si la cuenta se borra, lo pagado se conserva sin la CLABE (ver earnings.keep_for_accounting).
+    """
+    STATUS_REQUESTED = "requested"
+    STATUS_PAID = "paid"
+    STATUS_REJECTED = "rejected"
+    STATUS_CANCELED = "canceled"
+    STATUS_CHOICES = [
+        (STATUS_REQUESTED, "Pedido"), (STATUS_PAID, "Pagado"),
+        (STATUS_REJECTED, "Rechazado"), (STATUS_CANCELED, "Cancelado"),
+    ]
+    # Los que ya descuentan del saldo.
+    TAKEN_STATUSES = (STATUS_REQUESTED, STATUS_PAID)
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="payouts",
+    )
+    amount_cents = models.PositiveIntegerField()
+    holder_name = models.CharField(max_length=120)
+    clabe = models.CharField(max_length=18, blank=True, default="")
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_REQUESTED)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="payouts_reviewed",
+    )
+    # Clave de rastreo de la transferencia, o el motivo del rechazo.
+    reference = models.CharField(max_length=120, blank=True, default="")
+    note = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["status", "created_at"], name="payout_status_date_idx")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user"], condition=models.Q(status="requested"), name="one_requested_payout_per_user",
+            ),
+        ]
+
 
 class PetitionSupport(TimeStampedModel):
     """Apoyo monetario único que `supporter` da a una petición.

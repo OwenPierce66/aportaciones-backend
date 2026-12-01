@@ -14,6 +14,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from . import blocks
 from .models import CommentTag, Task
 from .notifications import create_notification, retire_notification
 
@@ -67,10 +68,8 @@ def retire_tag_notification(tag):
 
 def sync_comment_tags(comment, user_ids):
     """Deja etiquetadas exactamente a `user_ids` (sin el autor), avisando a las nuevas."""
-    wanted = {
-        pk for pk in User.objects.filter(pk__in=list(user_ids), is_active=True)
-        .exclude(pk=comment.created_by_id).values_list("pk", flat=True)
-    }
+    people = User.objects.filter(pk__in=list(user_ids), is_active=True).exclude(pk=comment.created_by_id)
+    wanted = set(blocks.without_blocked(people, comment.created_by).values_list("pk", flat=True))
     existing = {tag.user_id: tag for tag in comment.tags.all()}
 
     for user_id, tag in existing.items():
@@ -156,10 +155,10 @@ def user_testimonials(request, user_id):
     publicación con `testimonial_for` (tasks/)."""
     from .views import TASK_SERIALIZER_PREFETCH, exclude_hidden_tasks
 
-    owner = get_object_or_404(User, pk=user_id)
-    tags = exclude_hidden_tasks(
+    owner = blocks.person_or_404(request.user, user_id)
+    tags = blocks.exclude_blocked(exclude_hidden_tasks(
         CommentTag.objects.filter(user=owner), request.user, prefix="comment__post__",
-    ).select_related(
+    ), request.user, "comment__created_by").select_related(
         "comment__created_by", "comment__post",
     ).prefetch_related("comment__created_by__fixed_images").order_by("-created_at")
     written = exclude_hidden_tasks(

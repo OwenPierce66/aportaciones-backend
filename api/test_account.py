@@ -473,3 +473,39 @@ class DeleteAccountBillingTests(AccountTestCase):
         with self.assertLogs("api.subscriptions", "ERROR"):
             self.assertEqual(self.delete().status_code, 204)
         self.stripe.Customer.delete.assert_called_once_with("cus_ana", api_key="sk_test")
+
+
+class PrivacyPolicyPageTests(TestCase):
+    """Pública (sin sesión): Google Play la abre desde la ficha y la app desde el registro."""
+
+    def get(self):
+        response = APIClient().get(reverse("privacy-policy-page"))
+        self.assertEqual(response.status_code, 200)
+        return response
+
+    @override_settings(
+        SUPPORT_EMAIL="ayuda@example.com",
+        PRIVACY_RESPONSIBLE_NAME="Persona Responsable",
+        PRIVACY_RESPONSIBLE_ADDRESS="Calle 1, Ciudad",
+        TRANSLATION_PROVIDER="gemini",
+    )
+    def test_shows_who_is_responsible_and_how_to_write(self):
+        response = self.get()
+        for text in (
+            "Política de privacidad de Aportaciones", "Persona Responsable", "Calle 1, Ciudad",
+            "mailto:ayuda@example.com", "ARCO", "Google Gemini", reverse("account-deletion-page"),
+        ):
+            self.assertContains(response, text)
+
+    @override_settings(
+        SUPPORT_EMAIL="", PRIVACY_RESPONSIBLE_NAME="", PRIVACY_RESPONSIBLE_ADDRESS="", TRANSLATION_PROVIDER="deepl",
+    )
+    def test_without_settings_it_points_to_the_store_listing(self):
+        response = self.get()
+        self.assertContains(response, "ficha de Aportaciones en Google Play")
+        self.assertContains(response, "DeepL")
+        self.assertNotContains(response, "mailto:")
+
+    def test_the_deletion_page_links_to_it(self):
+        response = APIClient().get(reverse("account-deletion-page"))
+        self.assertContains(response, reverse("privacy-policy-page"))

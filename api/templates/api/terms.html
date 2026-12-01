@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Términos de uso de Aportaciones</title>
+  <style>
+    body { margin: 0; background: #fff; color: #212529; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 680px; margin: 0 auto; padding: 32px 16px 56px; }
+    h1 { font-size: 26px; line-height: 1.25; margin: 0 0 4px; }
+    h2 { font-size: 19px; margin: 32px 0 8px; }
+    h3 { font-size: 16px; margin: 18px 0 4px; }
+    p { margin: 0 0 10px; }
+    ul { padding-left: 22px; margin: 0 0 10px; }
+    li { margin-bottom: 6px; }
+    a { color: #1971c2; }
+    .fecha { color: #868e96; }
+    .resumen { margin: 20px 0 0; padding: 14px 16px; border-radius: 12px; background: #f1f3f5; }
+    .resumen ul { margin: 0; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #15181c; color: #e9ecef; }
+      a { color: #74c0fc; }
+      .fecha { color: #adb5bd; }
+      .resumen { background: #212529; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Términos de uso de Aportaciones</h1>
+    <p class="fecha">Con las normas de la comunidad y de protección de menores · Vigentes desde el 1 de diciembre de 2026</p>
+
+    <div class="resumen">
+      <ul>
+        <li>Puedes usar la app si tienes {{ minimum_age }} años o más.</li>
+        <li>Lo que publicas es tuyo, y eres responsable de ello.</li>
+        <li>No se permite acosar, odiar, engañar ni publicar contenido sexual, violento o ilegal.</li>
+        <li>Puedes reportar contenido y personas, y bloquear a quien quieras.</li>
+        <li>Si alguien incumple, podemos ocultar o borrar lo que publicó y suspender su cuenta.</li>
+      </ul>
+    </div>
+
+    <h2>1. Qué aceptas</h2>
+    <p>
+      Estos términos son el acuerdo entre tú y
+      {% if responsible_name %}<strong>{{ responsible_name }}</strong>, que desarrolla la app Aportaciones{% else %}el equipo que desarrolla la app Aportaciones{% endif %}{% if responsible_address %}, con domicilio en {{ responsible_address }}{% endif %}.
+      Al crear tu cuenta o al aceptarlos en la app dices que los leíste y que los cumplirás. Si no estás de acuerdo,
+      no uses la app. Cómo cuidamos tus datos está en la <a href="{% url 'privacy-policy-page' %}">política de privacidad</a>.
+    </p>
+
+    <h2>2. Quién puede usarla</h2>
+    <ul>
+      <li>Necesitas tener {{ minimum_age }} años o más. Si tienes menos de 18, úsala y paga solo con permiso de tu madre, padre o tutor.</li>
+      <li>Da datos verdaderos, no te hagas pasar por otra persona y cuida tu contraseña: eres responsable de lo que se haga con tu cuenta.</li>
+      <li>Si suspendimos tu cuenta, no crees otra sin nuestro permiso.</li>
+    </ul>
+
+    <h2>3. Lo que publicas</h2>
+    <p>
+      Lo que publicas sigue siendo tuyo. Nos das permiso, gratis y sin exclusividad, para guardarlo, mostrarlo,
+      adaptarlo al tamaño de la pantalla y traducirlo, solo para que la app funcione. Las personas que pueden verlo
+      también pueden compartirlo y descargarlo. El permiso termina cuando lo borras, salvo lo que otras personas ya
+      hayan descargado y las copias de respaldo, hasta que se reemplazan.
+    </p>
+    <p>Publica solo lo que sea tuyo o para lo que tengas permiso, incluidas las personas que salen en tus fotos y videos.</p>
+
+    <h2>4. Qué no está permitido</h2>
+    <p>Ni en lo que publicas, ni en comentarios, historias, foros, grupos, perfiles o mensajes:</p>
+    <ul>
+      <li><strong>Abuso o explotación de menores,</strong> de cualquier forma. Ver la sección 5.</li>
+      <li><strong>Contenido sexual:</strong> desnudos, pornografía, servicios sexuales, o difundir imágenes íntimas de alguien sin su permiso.</li>
+      <li><strong>Acoso:</strong> amenazar, humillar, perseguir, extorsionar o molestar a alguien, o animar a que otras personas lo hagan.</li>
+      <li><strong>Odio:</strong> atacar o discriminar por origen, color de piel, nacionalidad, religión, discapacidad, edad, sexo, género, orientación sexual o cualquier otra condición.</li>
+      <li><strong>Violencia:</strong> mostrarla de forma gráfica, celebrarla o promoverla; apoyar el terrorismo o a grupos criminales.</li>
+      <li><strong>Autolesión y suicidio:</strong> promoverlos, enseñarlos o animar a alguien a hacerlo.</li>
+      <li><strong>Actividades ilegales o peligrosas:</strong> vender o promover drogas, armas o cualquier producto o servicio prohibido, o enseñar a causar daño.</li>
+      <li><strong>Engaños:</strong> fraudes, peticiones falsas para obtener dinero, suplantar a personas u organizaciones, noticias o consejos de salud falsos que puedan dañar a alguien.</li>
+      <li><strong>Datos privados de otras personas:</strong> domicilio, teléfono, documentos, conversaciones o ubicación sin su permiso.</li>
+      <li><strong>Contenido ajeno</strong> que viole derechos de autor, marcas o la imagen de alguien.</li>
+      <li><strong>Spam y abuso de la app:</strong> publicidad repetida, cuentas o interacciones falsas, virus, o intentar entrar a datos o funciones que no te corresponden.</li>
+    </ul>
+
+    <h2 id="proteccion-menores">5. Protección de niñas, niños y adolescentes</h2>
+    <p>
+      Aportaciones no tolera el abuso ni la explotación sexual infantil (CSAE), ni el material que los muestra (CSAM).
+      Esto vale para imágenes, videos, dibujos, textos, contenido generado con inteligencia artificial y mensajes. Está
+      prohibido:
+    </p>
+    <ul>
+      <li>Publicar, pedir, guardar, compartir o enlazar material sexual de menores.</li>
+      <li>Tratar a menores de forma sexual, aunque sea en broma.</li>
+      <li>Contactar a un menor para ganarse su confianza con fines sexuales, pedirle imágenes o intentar verlo.</li>
+      <li>Extorsionar sexualmente a un menor, o facilitar la trata o cualquier forma de explotación.</li>
+    </ul>
+    <p>
+      Cuando lo sabemos, lo retiramos, cerramos la cuenta y lo reportamos a las autoridades competentes, como exige la
+      ley. Si ves algo así, usa «Reportar» dentro de la app y no lo compartas, ni siquiera para denunciarlo. También
+      puedes escribir a nuestro contacto de protección de menores:
+      {% if support_email %}<a href="mailto:{{ support_email }}?subject=Protecci%C3%B3n%20de%20menores">{{ support_email }}</a>{% else %}el correo de la ficha de Aportaciones en Google Play{% endif %}.
+      Si hay una emergencia en México, llama al 911.
+    </p>
+
+    <h2>6. Reportar y bloquear</h2>
+    <ul>
+      <li><strong>Reportar:</strong> en el menú de los tres puntos o en la bandera de una publicación, historia, comentario, conversación del foro o perfil. Cuéntanos qué pasa: la persona reportada no sabe quién la reportó.</li>
+      <li><strong>Bloquear:</strong> desde los mismos menús, el perfil o el chat. Ninguna de las dos personas ve lo que publica la otra, y no pueden escribirse, seguirse ni etiquetarse; sus menciones tampoco llegan. No le avisamos a la otra persona. Puedes deshacerlo en tu perfil, en «Personas bloqueadas».</li>
+      <li>En un chat de grupo que ambas personas comparten, dejan de ver sus mensajes entre sí.</li>
+      <li>Quienes moderan la app pueden ver lo que publicas aunque los bloquees.</li>
+    </ul>
+
+    <h2>7. Moderación</h2>
+    <p>
+      Revisamos los reportes lo antes posible. Según el caso, podemos ocultar o borrar contenido, quitar funciones o
+      suspender o cerrar la cuenta. También podemos actuar sin que haya un reporte, y avisar a las autoridades si la
+      ley lo pide o alguien está en peligro. Si crees que nos equivocamos, escríbenos y lo volvemos a revisar.
+    </p>
+
+    <h2>8. Pagos</h2>
+    <ul>
+      <li><strong>Precio:</strong> lo ves antes de pagar. En Android cobra Google Play; fuera de Android, Stripe.</li>
+      <li><strong>Suscripción:</strong> es mensual y se renueva hasta que la canceles. Cancélala en «Mis suscripciones» o, si la pagaste en Google Play, en Google Play › Pagos y suscripciones. Conservas lo pagado hasta que termine el periodo.</li>
+      <li><strong>Suscripción para otra persona:</strong> tú pagas, aparece en su perfil y el dinero es para esa persona, menos lo que cobra Stripe o Google Play y una comisión de {{ commission_percent }} % para Aportaciones. El mes de regalo de Google Play no se renueva. Si una de las dos bloquea a la otra, deja de renovarse.</li>
+      <li><strong>Tu saldo:</strong> lo que otras personas pagan a tu perfil se junta en «Mi saldo», en pesos mexicanos. Puedes pedirlo cuando tengas ${{ payout_min }} disponibles, si tienes 18 años o más y una cuenta de banco en México a tu nombre. Cada cobro se libera {{ hold_stripe }} días después si se pagó con Stripe y {{ hold_play }} si fue con Google Play. Los reembolsos y los cobros disputados se descuentan. Te pagamos por transferencia; los impuestos de ese ingreso te corresponden, y podemos retener los que la ley indique.</li>
+      <li><strong>Antes de eliminar tu cuenta,</strong> pide tu pago. Lo ya pedido se paga; lo que no pediste se pierde. Si cerramos tu cuenta por incumplir estos términos, podemos retener el saldo que venga de esa conducta.</li>
+      <li><strong>Apoyo a una petición:</strong> es un pago voluntario y único. Lo recibe quien administra Aportaciones, no quien hizo la petición. No es una inversión ni un préstamo, y no garantiza que la petición se cumpla.</li>
+      <li><strong>Reembolsos:</strong> los de Google Play se piden en Google Play. Para pagos con Stripe, escríbenos. Esto no limita los derechos que te da la ley.</li>
+    </ul>
+    <p>Está prohibido pagar o pedir pagos por algo de la sección 4, o usar la app para lavar dinero.</p>
+
+    <h2>9. La app y sus límites</h2>
+    <p>
+      Hacemos lo posible para que la app funcione bien, pero puede fallar, cambiar o interrumpirse. Cada persona es
+      responsable de lo que publica: no siempre podemos comprobarlo, y no es un consejo médico, legal ni financiero.
+      Hasta donde la ley lo permite, no respondemos por daños causados por otras personas usuarias ni por servicios de
+      terceros. Nada aquí limita los derechos que tienes como consumidor.
+    </p>
+
+    <h2>10. Tu cuenta</h2>
+    <p>
+      Puedes eliminarla cuando quieras desde tu perfil o siguiendo los pasos de
+      <a href="{% url 'account-deletion-page' %}">Eliminar tu cuenta de Aportaciones</a>.
+    </p>
+
+    <h2>11. Cambios</h2>
+    <p>
+      Publicaremos aquí cualquier cambio, con su nueva fecha. Si es importante, la app te pedirá aceptarlo antes de
+      seguir publicando.
+    </p>
+
+    <h2>12. Ley aplicable</h2>
+    <p>
+      Se aplican las leyes de México. Antes de ir a un juicio, escríbenos para intentar resolverlo. Como consumidor
+      también puedes acudir a la Procuraduría Federal del Consumidor (Profeco).
+    </p>
+
+    <h2>13. Contacto</h2>
+    <p>
+      {% if support_email %}Escribe a <a href="mailto:{{ support_email }}?subject=T%C3%A9rminos%20de%20uso">{{ support_email }}</a>.{% else %}Usa el correo de contacto de la ficha de Aportaciones en Google Play.{% endif %}
+    </p>
+  </main>
+</body>
+</html>

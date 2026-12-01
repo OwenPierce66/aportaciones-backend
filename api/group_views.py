@@ -6,6 +6,7 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from . import blocks
 from . import community_groups as groups
 from .group_serializers import CommunityGroupMemberSerializer, CommunityGroupSerializer
 from .models import CommunityGroup, CommunityGroupMember as Member, Task
@@ -124,8 +125,12 @@ def group_members(request, group_id):
     wanted = request.query_params.get("status") or Member.STATUS_ACTIVE
     if wanted == Member.STATUS_PENDING and not is_admin:
         return Response({"detail": "Solo los admins ven las solicitudes."}, status=status.HTTP_403_FORBIDDEN)
+    memberships = group.memberships.filter(status=wanted)
+    if not is_admin:
+        # Quien administra el grupo ve a todos sus integrantes.
+        memberships = blocks.exclude_blocked(memberships, request.user, "user")
     members = (
-        group.memberships.filter(status=wanted)
+        memberships
         .select_related("user")
         .prefetch_related("user__fixed_images")
         .order_by("created_at")

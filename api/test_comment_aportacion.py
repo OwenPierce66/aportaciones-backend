@@ -197,3 +197,37 @@ class CommentAportacionQueryScalingTests(TestCase):
         populate(self.SMALL, self.LARGE)
         large = self._count(url)
         self.assertLessEqual(large, small, f"{small} consultas con {self.SMALL} -> {large} con {self.LARGE}")
+
+
+class AportacionCommentsCountTests(TestCase):
+    """Cuántos comentarios de una publicación llevan aportación (arriba de "Comentarios")
+    y la lista filtrada solo con esas conversaciones."""
+
+    def setUp(self):
+        self.owner = User.objects.create_user(username="dueno", email="d@example.com", password="x")
+        self.viewer = User.objects.create_user(username="lector", email="l@example.com", password="x")
+        self.post = Task.objects.create(user=self.owner, title="Post")
+        self.cited = Task.objects.create(user=self.owner, title="Citada")
+        self.plain = NewPeticionCommentPost.objects.create(post=self.post, created_by=self.viewer, text="sin")
+        self.with_one = NewPeticionCommentPost.objects.create(
+            post=self.post, created_by=self.viewer, text="con", aportacion=self.cited,
+        )
+        self.thread = NewPeticionCommentPost.objects.create(post=self.post, created_by=self.viewer, text="hilo")
+        NewPeticionCommentPost.objects.create(
+            post=self.post, created_by=self.owner, text="respuesta con", parent=self.thread, aportacion=self.cited,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.viewer)
+
+    def test_count_includes_replies(self):
+        response = self.client.get(reverse("task-detail", kwargs={"id": self.post.id}))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["aportacion_comments_count"], 2)
+
+    def test_filter_keeps_only_threads_with_aportacion(self):
+        url = reverse("task-comments", kwargs={"task_id": self.post.id})
+        everything = self.client.get(url).data
+        self.assertEqual(everything["count"], 3)
+        only = self.client.get(url, {"with_aportacion": "1"}).data
+        self.assertEqual(only["count"], 2)
+        self.assertEqual({item["id"] for item in only["results"]}, {self.with_one.id, self.thread.id})

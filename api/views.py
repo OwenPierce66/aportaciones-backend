@@ -24,7 +24,7 @@ import re
 import json
 import unicodedata
 
-from .serializers import ProfileSerializer, file_to_abs_url
+from .serializers import ProfileSerializer, file_to_abs_url, latest_user_image_url
 from .serializers import (
     AdminUserSerializer,
     UserSerializer,
@@ -46,7 +46,7 @@ from .serializers import (
     PosttSerializer
 )
 from . import models as ms
-from . import app_like_requests, mentions
+from . import app_like_requests, blocks, mentions, terms
 from .account import revoke_sessions
 from .app_account import app_account_email, app_account_id_for, get_app_account
 from .notifications import retire_notification, create_notification
@@ -109,11 +109,35 @@ def filter_by_categories(queryset, category_filter, field_name):
     """
     for category in category_tokens(category_filter):
         if category.casefold() in {"aprobada", "aprobadas", "aprovada", "aprovadas"}:
-            pattern = r"(?:^|,)\s*(?:aprobada?s?|aprovada?s?)\s*(?:,|$)"
+            pattern = APPROVED_TOKEN_REGEX
         else:
             pattern = rf"(?:^|,)\s*{re.escape(category)}\s*(?:,|$)"
         queryset = queryset.filter(**{f"{field_name}__iregex": pattern})
     return queryset
+
+
+APPROVED_TOKEN_REGEX = r"(?:^|,)\s*(?:aprobada?s?|aprovada?s?)\s*(?:,|$)"
+IN_PROCESS_STATUSES = {"procesando", "en proceso", "en_proceso"}
+
+
+def filter_by_status(queryset, status_filter, field_name="categories"):
+    """Estado de una petición o propuesta de podcast (`?status=`).
+
+    - "Aprobada": las que llevan la etiqueta de aprobada.
+    - "Procesando" / "En proceso": las que esperan aprobación: peticiones y propuestas de
+      podcast sin aprobar, lleven o no la etiqueta "Procesando" (una petición nueva no la lleva).
+    Cualquier otro valor se busca como categoría.
+    """
+    key = " ".join(str(status_filter or "").split()).casefold()
+    if key not in IN_PROCESS_STATUSES:
+        return filter_by_categories(queryset, status_filter, field_name)
+    prefix = field_name[: -len("categories")]  # "categories" o "task__categories"
+    approvable = (
+        Q(**{f"{prefix}pch__iexact": "peticiones"})
+        | Q(**{f"{prefix}pch__iexact": "peticion"})
+        | Q(**{f"{field_name}__iregex": r"(?:^|,)\s*(?:procesando|grabar podcast)\s*(?:,|$)"})
+    )
+    return queryset.filter(approvable).exclude(**{f"{field_name}__iregex": APPROVED_TOKEN_REGEX})
 
 
 def prioritize_category_path(queryset, category_filter, field_name):
@@ -169,15 +193,19 @@ def exclude_unsaved_stories(queryset, prefix=""):
     return queryset.exclude(**{f"{prefix}is_story": True, f"{prefix}story_saved": False})
 
 
-def exclude_hidden_tasks(queryset, owner=None, prefix="", viewer=None):
+def exclude_hidden_tasks(queryset, owner=None, prefix="", viewer=None, admin_hidden_visible=False):
     """Las tareas en modo oculto solo las ve su dueño (`owner`); nadie más.
     `prefix` permite aplicarlo a relaciones (p. ej. "task__").
+    `admin_hidden_visible`: deja también las que ocultó un admin (un admin revisando un perfil).
 
-    También aplica las reglas de los grupos (ver `exclude_unavailable_group_tasks`).
+    También aplica las reglas de los grupos (ver `exclude_unavailable_group_tasks`) y los
+    bloqueos (ver blocks.py).
     `viewer` es quien mira (por defecto `owner`): decide si ve lo de sus grupos privados."""
     hidden = Q(**{f"{prefix}is_hidden": True})
     if _is_user(owner):
         hidden &= ~Q(**{f"{prefix}user_id": owner.pk})
+    if admin_hidden_visible:
+        hidden &= ~Q(**{f"{prefix}hidden_by_admin": True})
     queryset = queryset.exclude(hidden)
     who = viewer if viewer is not None else owner
     # Testimonios sin aprobar: solo quien lo escribió y la persona del perfil.
@@ -188,6 +216,7 @@ def exclude_hidden_tasks(queryset, owner=None, prefix="", viewer=None):
     if _is_user(who):
         unapproved_testimonial &= ~Q(**{f"{prefix}user_id": who.pk}) & ~Q(**{f"{prefix}testimonial_for_id": who.pk})
     queryset = queryset.exclude(unapproved_testimonial)
+    queryset = blocks.exclude_blocked(queryset, who, f"{prefix}user")
     return exclude_unavailable_group_tasks(queryset, owner, who, prefix)
 
 
@@ -274,8 +303,15 @@ def apply_task_filters(queryset, params, owner_id=None, request_user=None, categ
         owner_id is not None and request_user is not None
         and str(owner_id) == str(getattr(request_user, "pk", ""))
     )
+    # Un admin que revisa un perfil ve también lo que ocultó la moderación (para poder
+    # volver a publicarlo); los borradores ocultos por su dueño siguen siendo privados.
+    staff_viewing_profile = (
+        owner_id is not None and not viewing_own_profile
+        and bool(getattr(request_user, "is_staff", False) or getattr(request_user, "is_superuser", False))
+    )
     queryset = exclude_hidden_tasks(
         queryset, request_user if viewing_own_profile else None, viewer=request_user,
+        admin_hidden_visible=staff_viewing_profile,
     )
     # Ver como otra persona (?as_user=): lo que publican quienes sigue, con mis permisos.
     view_as = feed_owner(params, request_user)
@@ -296,7 +332,7 @@ def apply_task_filters(queryset, params, owner_id=None, request_user=None, categ
         queryset = filter_by_categories(queryset, category, category_field)
         queryset = prioritize_category_path(queryset, category, category_field)
     if status_filter:
-        queryset = filter_by_categories(queryset, status_filter, category_field)
+        queryset = filter_by_status(queryset, status_filter, category_field)
     hashtag = mentions.hashtag_in_search(raw_search)
     if hashtag:
         # "#viaje" busca ese hashtag como palabra completa (no #viajes).
@@ -325,6 +361,12 @@ def apply_task_filters(queryset, params, owner_id=None, request_user=None, categ
         queryset = queryset.filter(user__profile_favorites_received__user=relation_user).distinct()
     if params.get("followed_users_only") in ["true", "1", "True", True] and relation_user and relation_user.is_authenticated:
         queryset = queryset.filter(user__follower_relationships__follower=relation_user).distinct()
+    if params.get("my_topics") in ["true", "1", "True", True] and relation_user and relation_user.is_authenticated:
+        # "Mis temas" del Inicio: los que eligió (o los que dejó marcados); sin temas, no filtra.
+        from .feed_topics import my_topics_for, topics_q
+        topics = my_topics_for(relation_user, params)
+        if topics:
+            queryset = queryset.filter(topics_q(topics))
     if verified_users_only in ["true", "1", "True", True]:
         queryset = queryset.filter(user__profile__is_verified=True)
     if recommended_users_only in ["true", "1", "True", True]:
@@ -415,6 +457,9 @@ class RegisterView(generics.CreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        if request.data.get("accepted_terms") in (True, "true"):
+            # La casilla del registro enlaza siempre los términos vigentes.
+            terms.accept(user)
         refresh = RefreshToken.for_user(user)
         return Response({
             "user": UserSerializer(user, context={'request': request}).data,
@@ -463,10 +508,15 @@ class UserMeView(APIView):
     def get(self, request):
         serializer = SimpleUserSerializer(request.user, context={'request': request})
         data = dict(serializer.data)
+        # Su correo solo lo ve su dueño.
+        data["email"] = request.user.email
         profile = getattr(request.user, "profile", None)
         data["social_links"] = getattr(profile, "social_links", None) or {}
         # Las cuentas creadas con Google no tienen: al eliminarla, confirman con Google.
         data["has_password"] = request.user.has_usable_password()
+        # Sin aceptarlos no se puede publicar: la app muestra la pantalla para aceptarlos.
+        data["terms_accepted"] = terms.has_accepted(request.user)
+        data["terms_version"] = terms.TERMS_VERSION
         return Response(data)
 
     def patch(self, request, *args, **kwargs):
@@ -514,6 +564,9 @@ class UserMeView(APIView):
                 profile.save(update_fields=["social_links", "updated_at"])
 
         data = dict(SimpleUserSerializer(user, context={'request': request}).data)
+        data["email"] = user.email
+        data["terms_accepted"] = terms.has_accepted(user)
+        data["terms_version"] = terms.TERMS_VERSION
         # Recién guardadas (el perfil del usuario puede venir en caché).
         data["social_links"] = (
             ms.Profile.objects.filter(user=user).values_list("social_links", flat=True).first() or {}
@@ -535,8 +588,9 @@ def user_social_stats(request, user_id):
     - favorites_count: a cuántos perfiles tiene en favoritos; solo visible para el
       dueño o si `favorite_profiles_public`; si no, es None.
     - is_favorited: si quien consulta ya lo tiene en favoritos.
+    - is_blocked: si quien consulta lo bloqueó (solo entonces ve el perfil, para desbloquearlo).
     """
-    target = get_object_or_404(User, id=user_id)
+    target = blocks.person_or_404(request.user, user_id, allow_mine=True)
     is_owner = request.user.id == target.id
     profile = getattr(target, "profile", None)
     favorites_visible = is_owner or bool(getattr(profile, "favorite_profiles_public", False))
@@ -554,6 +608,9 @@ def user_social_stats(request, user_id):
         "is_favorited": (
             not is_owner
             and ms.pFavorito.objects.filter(user=request.user, perfil=target).exists()
+        ),
+        "is_blocked": (
+            not is_owner and ms.UserBlock.objects.filter(blocker=request.user, blocked=target).exists()
         ),
         # Publicaciones que quien consulta puede ver (sin testimonios ni historias sin guardar).
         "posts_count": exclude_hidden_tasks(
@@ -576,6 +633,14 @@ def user_social_stats(request, user_id):
         "feed_public": bool(getattr(profile, "feed_public", False)) if is_owner else None,
         # Visitas al perfil (últimos 30 días): solo su dueño las ve.
         "visits_30d": visit_counts(target)["visits_30d"] if is_owner else None,
+        # Lo público de la cuenta: el perfil también se abre desde un enlace, sin más datos.
+        "user": {
+            "id": str(target.pk),
+            "username": target.username or "",
+            "first_name": target.first_name or "",
+            "last_name": target.last_name or "",
+            "user_image": latest_user_image_url(target, request),
+        },
     }
     if request.user.is_superuser or request.user.is_staff:
         # Staff y superadmin ven el estado de la cuenta, para el menu de moderacion del perfil
@@ -596,7 +661,7 @@ def toggle_user_follow(request, user_id):
     """POST sigue, DELETE deja de seguir (idempotentes).
 
     Dejar de seguir quita tambien el favorito y el anclaje (ver signals.py)."""
-    target = get_object_or_404(User, id=user_id)
+    target = blocks.person_or_404(request.user, user_id)
     if request.user.id == target.id:
         return Response(
             {"detail": "No puedes seguir tu propia cuenta."},
@@ -661,12 +726,16 @@ def users_in_category(request):
 
 
 def _follow_list(request, user_id, *, followers):
-    target = get_object_or_404(User, id=user_id)
+    target = blocks.person_or_404(request.user, user_id)
     if followers:
-        relations = ms.Follow.objects.filter(following=target).select_related("follower__profile")
+        relations = blocks.exclude_blocked(
+            ms.Follow.objects.filter(following=target), request.user, "follower",
+        ).select_related("follower__profile")
         users = [relation.follower for relation in relations.order_by("-created_at")[:FOLLOW_LIST_LIMIT]]
     else:
-        relations = ms.Follow.objects.filter(follower=target).select_related("following__profile")
+        relations = blocks.exclude_blocked(
+            ms.Follow.objects.filter(follower=target), request.user, "following",
+        ).select_related("following__profile")
         users = [relation.following for relation in relations.order_by("-created_at")[:FOLLOW_LIST_LIMIT]]
     payload = {
         "count": relations.count(),
@@ -699,9 +768,11 @@ def user_favorited_by(request, user_id):
     perfiles favoritos (`favorite_profiles_public`); `count` es el total real y
     `visible_count` cuántos se pueden listar.
     """
-    target = get_object_or_404(User, id=user_id)
+    target = blocks.person_or_404(request.user, user_id)
     is_owner = request.user.id == target.id
-    relations = ms.pFavorito.objects.filter(perfil=target).select_related("user__profile")
+    relations = blocks.exclude_blocked(
+        ms.pFavorito.objects.filter(perfil=target), request.user, "user",
+    ).select_related("user__profile")
     total = relations.count()
     if not is_owner:
         relations = relations.filter(user__profile__favorite_profiles_public=True)
@@ -782,10 +853,14 @@ def _recommendations_response(request, target):
         "my_comment": mine.comment if mine else "",
     }
     if visible:
-        received = ms.UserRecommendation.objects.filter(recommended=target).select_related(
+        received = blocks.exclude_blocked(
+            ms.UserRecommendation.objects.filter(recommended=target), request.user, "recommender",
+        ).select_related(
             "recommender__profile"
         ).prefetch_related("recommender__fixed_images", "recommender__likes_received")
-        given = ms.UserRecommendation.objects.filter(recommender=target).select_related(
+        given = blocks.exclude_blocked(
+            ms.UserRecommendation.objects.filter(recommender=target), request.user, "recommended",
+        ).select_related(
             "recommended__profile"
         ).prefetch_related("recommended__fixed_images", "recommended__likes_received")
         data["received_count"] = received.count()
@@ -819,7 +894,7 @@ def user_recommendations(request, user_id):
     - DELETE: quita mi recomendación.
     - PATCH {public}: solo el dueño; muestra u oculta sus recomendaciones.
     """
-    target = get_object_or_404(User, id=user_id)
+    target = blocks.person_or_404(request.user, user_id)
 
     if request.method == "PATCH":
         if request.user.id != target.id:
@@ -951,7 +1026,7 @@ class UserMyTasksView(generics.ListAPIView):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def list_users(request):
-    users = User.objects.all().select_related("profile")
+    users = blocks.exclude_blocked(User.objects.all(), request.user, "pk").select_related("profile")
     serializer = SimpleUserSerializer(users, many=True, context={"request": request})
     return Response({
         "users": serializer.data,
@@ -1062,7 +1137,8 @@ class TaskListCreateView(generics.ListCreateAPIView):
         cache_key = make_cache_key(
             "tasks_list",
             request.user.id if request.user.is_authenticated else "anon",
-            dict(request.query_params),
+            # Con sus bloqueos: bloquear o desbloquear se nota al momento.
+            {**dict(request.query_params), "_hidden": sorted(map(str, blocks.hidden_ids(request.user)))},
         )
         cached = cache.get(cache_key)
         if cached is not None:
@@ -1171,11 +1247,11 @@ class StoryListCreateView(generics.ListCreateAPIView):
 
         # Los testimonios compartidos son solo texto (tarjeta con la cita).
         media_filter |= Q(story_source_task__testimonial_for__isnull=False)
+        stories = ms.Task.objects.filter(pch="historias", created_at__gte=stories_window_start)
+        # Ni las de personas bloqueadas ni las que comparten algo suyo.
+        stories = blocks.exclude_blocked(stories, self.request.user, "user", "story_source_task__user")
         return (
-            ms.Task.objects.filter(
-                pch="historias",
-                created_at__gte=stories_window_start,
-            )
+            stories
             .filter(media_filter)
             .annotate(
                 views_count=Count("story_views", distinct=True),
@@ -1247,14 +1323,37 @@ class TaskDetailView(generics.RetrieveUpdateDestroyAPIView):
         )
 
     def perform_update(self, serializer):
-        if serializer.instance.user_id != self.request.user.id and not (
-            self.request.user.is_staff or self.request.user.is_superuser
-        ):
+        user = self.request.user
+        is_admin = bool(user.is_staff or user.is_superuser)
+        is_owner = serializer.instance.user_id == user.id
+        if not is_owner and not is_admin:
             raise PermissionDenied("No tienes permiso para editar esta tarea.")
         was_hidden = serializer.instance.is_hidden
+        wants_hidden = serializer.validated_data.get("is_hidden", was_hidden)
+        if was_hidden and not wants_hidden and serializer.instance.hidden_by_admin and not is_admin:
+            raise PermissionDenied(
+                "Un administrador ocultó esta publicación. Solo un administrador puede volver a publicarla."
+            )
+        # Ocultar o publicar la de otra persona es moderación: queda marcada y se le avisa.
+        moderation = {}
+        if wants_hidden != was_hidden:
+            if not wants_hidden:
+                moderation["hidden_by_admin"] = False
+            elif not is_owner:
+                moderation["hidden_by_admin"] = True
         before_next_id = serializer.instance.next_task_id
         before_previous_id = serializer.instance.previous_task_id
-        task = serializer.save()
+        task = serializer.save(**moderation)
+        if moderation and not is_owner:
+            create_notification(
+                recipient=task.user,
+                actor=user,
+                notification_type="task_hidden_by_admin" if task.is_hidden else "task_unhidden_by_admin",
+                target_type="task",
+                target_id=task.id,
+                data={"title": task.title or ""},
+                dedupe_key=f"task_moderation:{task.id}:{timezone.now().timestamp()}",
+            )
         # Anterior / siguiente: el enlace se refleja en la otra publicación si es suya.
         sync_series_links(task, before_next_id, before_previous_id)
         if was_hidden and not task.is_hidden:
@@ -1366,7 +1465,8 @@ def toggle_task_like(request, task_id):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def record_story_view(request, story_id):
-    story = get_object_or_404(ms.Task, id=story_id, pch="historias")
+    stories = blocks.exclude_blocked(ms.Task.objects.filter(pch="historias"), request.user, "user")
+    story = get_object_or_404(stories, id=story_id)
     created = False
     if story.user_id != request.user.id:
         _, created = ms.StoryView.objects.get_or_create(
@@ -1394,7 +1494,7 @@ def story_viewers(request, story_id):
         user_id=OuterRef("viewer_id")
     ).order_by("-created_at").values("image")[:1]
     views = list(
-        story.story_views.select_related("viewer", "viewer__profile")
+        blocks.exclude_blocked(story.story_views, request.user, "viewer").select_related("viewer", "viewer__profile")
         .annotate(activity_image=Subquery(latest_viewer_image))
         .order_by("-viewed_at")
     )
@@ -1403,7 +1503,8 @@ def story_viewers(request, story_id):
         user_id=OuterRef("user_id")
     ).order_by("-created_at").values("image")[:1]
     likes = list(
-        story.likes.filter(is_hidden=False).select_related("user", "user__profile")
+        blocks.exclude_blocked(story.likes.filter(is_hidden=False), request.user, "user")
+        .select_related("user", "user__profile")
         .annotate(activity_image=Subquery(latest_liker_image))
         .order_by("-created_at")
     )
@@ -1497,10 +1598,33 @@ def save_story_to_aportaciones(request, story_id):
 
 
 
+def _visible_comments(user):
+    """Comentarios que no son de personas bloqueadas ni están en publicaciones suyas."""
+    return blocks.exclude_blocked(ms.NewPeticionCommentPost.objects.all(), user, "created_by", "post__user")
+
+
+def _visible_shared_comments(user):
+    return blocks.exclude_blocked(
+        ms.SharedTaskComment.objects.all(), user,
+        "created_by", "shared_task__shared_by", "shared_task__task__user",
+    )
+
+
+def _visible_shared_tasks(user):
+    """Compartidas que no son de personas bloqueadas ni comparten algo suyo."""
+    return blocks.exclude_blocked(ms.SharedTask.objects.all(), user, "shared_by", "task__user")
+
+
+def _require_open_thread(user, parent):
+    """No se responde a alguien con quien hay un bloqueo (aunque se conozca el comentario)."""
+    if parent is not None:
+        blocks.require_not_blocked(user, parent.created_by_id)
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def toggle_comment_like(request, comment_id):
-    comment = get_object_or_404(ms.NewPeticionCommentPost, id=comment_id)
+    comment = get_object_or_404(_visible_comments(request.user), id=comment_id)
     like, created = ms.LikeCommentPost.objects.get_or_create(user=request.user, comment=comment)
     
     # ⚡ Sincronizar: Likear también los posibles clones en las tareas compartidas
@@ -1528,9 +1652,16 @@ class TaskCommentListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         task_id = self.kwargs.get("task_id")
         # 🛡️ FIX 500: Usamos "replies" porque así se llama el related_name en models.py
-        return ms.NewPeticionCommentPost.objects.filter(
-            post_id=task_id, parent__isnull=True
-        ).select_related(
+        queryset = _visible_comments(self.request.user).filter(post_id=task_id, parent__isnull=True)
+        if self.request.query_params.get("with_aportacion") in ("1", "true", "True"):
+            # Solo las conversaciones donde alguien adjuntó una aportación (en el comentario
+            # o en alguna de sus respuestas).
+            queryset = queryset.filter(
+                Q(aportacion__isnull=False)
+                | Q(replies__aportacion__isnull=False)
+                | Q(replies__replies__aportacion__isnull=False)
+            ).distinct()
+        return queryset.select_related(
             "created_by",
             "created_by__profile",
             "aportacion",
@@ -1556,6 +1687,7 @@ class TaskCommentListCreateView(generics.ListCreateAPIView):
     def perform_create(self, serializer):
         task_id = self.kwargs.get("task_id")
         get_object_or_404(visible_tasks_for(self.request.user), id=task_id)
+        _require_open_thread(self.request.user, serializer.validated_data.get("parent"))
         original_comment = serializer.save(created_by=self.request.user, post_id=task_id)
 
         # ⚡ SINCRONIZAR BIDIRECCIONAL: Replicar respuesta en la tarea compartida si el padre es un clon
@@ -1580,6 +1712,9 @@ class NewPeticionCommentDetailsView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [IsAuthenticated]
     lookup_url_kwarg = "comment_id" # Django buscará el <int:comment_id> de la URL
     parser_classes = [JSONParser, MultiPartParser, FormParser]
+
+    def get_queryset(self):
+        return _visible_comments(self.request.user)
 
     def perform_update(self, serializer):
         # 🛡️ SEGURIDAD: solo el creador del comentario (o un admin) puede editarlo
@@ -1614,6 +1749,7 @@ def like_unlike_profile(request, profile_id):
         target_user = get_object_or_404(User, Q(id=profile_id) | Q(profile__id=profile_id))
     except (ValueError, User.DoesNotExist):
         return Response({"error": "User or Profile not found"}, status=status.HTTP_404_NOT_FOUND)
+    blocks.require_not_blocked(request.user, target_user)
 
     # El modelo LikeP.profile apunta a un User, así que usamos target_user.
     like, created = ms.LikeP.objects.get_or_create(user=request.user, profile=target_user)
@@ -1803,6 +1939,7 @@ def users_who_liked_task(request, task_id):
     users_qs = User.objects.filter(
         task_likes__task_id=task_id, task_likes__is_hidden=False
     ).distinct()
+    users_qs = blocks.exclude_blocked(users_qs, request.user, "pk")
     # Subconsulta para obtener la imagen de perfil más reciente
     latest_img = ms.ImagenFija.objects.filter(user=OuterRef("pk")).order_by("-id").values("image")[:1]
 
@@ -1837,7 +1974,9 @@ def users_who_liked_task(request, task_id):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def users_who_liked_comment(request, comment_id):
-    likes = ms.LikeCommentPost.objects.filter(comment_id=comment_id).select_related("user__profile")
+    likes = blocks.exclude_blocked(
+        ms.LikeCommentPost.objects.filter(comment_id=comment_id), request.user, "user",
+    ).select_related("user__profile")
     users = [like.user for like in likes if like.user]
     serializer = SimpleUserSerializer(users, many=True, context={"request": request})
     return Response(serializer.data)
@@ -1845,7 +1984,9 @@ def users_who_liked_comment(request, comment_id):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def users_who_liked_shared_task(request, shared_task_id):
-    likes = ms.LikeSharedTask.objects.filter(shared_task_id=shared_task_id).select_related("user__profile")
+    likes = blocks.exclude_blocked(
+        ms.LikeSharedTask.objects.filter(shared_task_id=shared_task_id), request.user, "user",
+    ).select_related("user__profile")
     users = [like.user for like in likes if like.user]
     serializer = SimpleUserSerializer(users, many=True, context={"request": request})
     return Response(serializer.data)
@@ -1853,7 +1994,9 @@ def users_who_liked_shared_task(request, shared_task_id):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def users_who_liked_shared_comment(request, comment_id):
-    likes = ms.LikeSharedTaskComment.objects.filter(comment_id=comment_id).select_related("user__profile")
+    likes = blocks.exclude_blocked(
+        ms.LikeSharedTaskComment.objects.filter(comment_id=comment_id), request.user, "user",
+    ).select_related("user__profile")
     users = [like.user for like in likes if like.user]
     serializer = SimpleUserSerializer(users, many=True, context={"request": request})
     return Response(serializer.data)
@@ -1861,7 +2004,9 @@ def users_who_liked_shared_comment(request, comment_id):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def users_who_shared_task(request, task_id):
-    shares = ms.SharedTask.objects.filter(task_id=task_id).select_related("shared_by__profile")
+    shares = blocks.exclude_blocked(
+        ms.SharedTask.objects.filter(task_id=task_id), request.user, "shared_by",
+    ).select_related("shared_by__profile")
     users = [share.shared_by for share in shares if share.shared_by]
     serializer = SimpleUserSerializer(users, many=True, context={"request": request})
     return Response(serializer.data)
@@ -1882,6 +2027,7 @@ class SharedTaskListCreateView(generics.ListCreateAPIView):
         from django.db.models import Count
         
         qs = exclude_hidden_tasks(super().get_queryset(), prefix="task__", viewer=self.request.user)
+        qs = blocks.exclude_blocked(qs, self.request.user, "shared_by")
         # Ver como otra persona (?as_user=): lo que comparten o publican quienes sigue.
         view_as = feed_owner(self.request.query_params, self.request.user)
         relation_user = view_as or self.request.user
@@ -1920,7 +2066,7 @@ class SharedTaskListCreateView(generics.ListCreateAPIView):
         if category:
             qs = filter_by_categories(qs, category, "task__categories")
         if status_filter:
-            qs = filter_by_categories(qs, status_filter, "task__categories")
+            qs = filter_by_status(qs, status_filter, "task__categories")
         hashtag = mentions.hashtag_in_search(raw_search)
         if hashtag:
             qs = qs.filter(mentions.hashtag_q(hashtag, "task__title", "task__description", "description"))
@@ -1945,6 +2091,13 @@ class SharedTaskListCreateView(generics.ListCreateAPIView):
                 Q(shared_by__follower_relationships__follower=relation_user)
                 | Q(task__user__follower_relationships__follower=relation_user)
             ).distinct()
+
+        if self.request.query_params.get("my_topics") in ['true', '1', 'True', True] and relation_user.is_authenticated:
+            # "Mis temas" del Inicio: compartidas de una aportación con alguno de esos temas.
+            from .feed_topics import my_topics_for, topics_q
+            topics = my_topics_for(relation_user, self.request.query_params)
+            if topics:
+                qs = qs.filter(topics_q(topics, prefix="task__"))
 
         if verified_users_only in ['true', '1', 'True', True]:
             qs = qs.filter(shared_by__profile__is_verified=True) | qs.filter(task__user__profile__is_verified=True)
@@ -1999,6 +2152,7 @@ class SharedTaskListCreateView(generics.ListCreateAPIView):
 
         # Bloqueamos la tarea para actualizarla de forma segura
         task = get_object_or_404(ms.Task.objects.select_for_update(), id=task_id)
+        blocks.require_not_blocked(request.user, task.user_id)
         if task.is_hidden:
             return Response(
                 {"detail": "Esta aportación está oculta. Publícala antes de compartirla."},
@@ -2058,7 +2212,7 @@ def _favorite_position(model, user):
 @api_view(["GET", "PATCH"])
 @permission_classes([IsAuthenticated])
 def favorite_collection(request, user_id=None):
-    owner = get_object_or_404(User, id=user_id) if user_id else request.user
+    owner = blocks.person_or_404(request.user, user_id) if user_id else request.user
     is_owner = owner.pk == request.user.pk
     profile = ms.Profile.objects.get_or_create(user=owner)[0]
     if not is_owner and not (
@@ -2114,7 +2268,9 @@ def favorite_collection(request, user_id=None):
             )
         return Response({"updated": True})
 
-    profiles = ms.pFavorito.objects.filter(user=owner).select_related("perfil")
+    profiles = blocks.exclude_blocked(
+        ms.pFavorito.objects.filter(user=owner), request.user, "perfil",
+    ).select_related("perfil")
     tasks = exclude_hidden_tasks(
         ms.Favorito.objects.filter(user=owner), request.user, prefix="task__",
     ).select_related("task").prefetch_related(
@@ -2225,6 +2381,10 @@ def my_relations(request):
         task_category_pins.setdefault(str(task_id), []).append(category)
     return Response({
         "me": str(request.user.id),
+        # A quiénes bloqueé (la app esconde lo suyo al momento).
+        "blocked": [
+            str(pk) for pk in ms.UserBlock.objects.filter(blocker=request.user).values_list("blocked_id", flat=True)
+        ],
         "following": following,
         "favorites": favorites,
         "pinned": pinned,
@@ -2247,7 +2407,7 @@ def toggle_favorite_pin(request):
     auto_add = should_pin and not item_id
     if kind == "profile":
         if auto_add:
-            target_user = get_object_or_404(User, id=target_id)
+            target_user = blocks.person_or_404(request.user, target_id)
             favorite, _ = ms.pFavorito.objects.get_or_create(
                 user=request.user, perfil=target_user
             )
@@ -2323,10 +2483,11 @@ def suggested_profiles(user):
     ids = ids[:SUGGESTED_PROFILES_LIMIT]
     if len(ids) < SUGGESTED_PROFILES_LIMIT:
         ids += list(
-            User.objects.filter(is_active=True).exclude(pk__in=[user.pk, *ids])
+            blocks.exclude_blocked(User.objects.filter(is_active=True), user, "pk").exclude(pk__in=[user.pk, *ids])
             .order_by("-date_joined").values_list("pk", flat=True)[: SUGGESTED_PROFILES_LIMIT - len(ids)]
         )
-    by_id = {u.pk: u for u in User.objects.filter(pk__in=ids, is_active=True).select_related("profile")}
+    people = blocks.exclude_blocked(User.objects.filter(pk__in=ids, is_active=True), user, "pk")
+    by_id = {u.pk: u for u in people.select_related("profile")}
     return [by_id[pk] for pk in ids if pk in by_id]
 
 
@@ -2349,11 +2510,11 @@ def search_directory(request):
         })
     # Con la categoría elegida en el buscador, perfiles y tareas se filtran igual.
     category = request.query_params.get("category")
-    profiles = filter_users_by_category(User.objects.filter(
+    profiles = filter_users_by_category(blocks.exclude_blocked(User.objects.filter(
         Q(username__icontains=query)
         | Q(first_name__icontains=query)
         | Q(last_name__icontains=query)
-    ).exclude(pk=request.user.pk), category, viewer=request.user)[:20] if scope in {"profiles", "both"} else []
+    ), request.user, "pk").exclude(pk=request.user.pk), category, viewer=request.user)[:20] if scope in {"profiles", "both"} else []
     tasks = filter_by_categories(exclude_hidden_tasks(exclude_testimonials(exclude_unsaved_stories(ms.Task.objects.filter(
         Q(title__icontains=query) | Q(description__icontains=query)
     ))), viewer=request.user), category, "categories").select_related("user").prefetch_related(
@@ -2367,7 +2528,7 @@ def search_directory(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def listar_favoritos(request, user_id=None):
-    user = get_object_or_404(User, id=user_id) if user_id else request.user
+    user = blocks.person_or_404(request.user, user_id) if user_id else request.user
     favoritos = ms.Favorito.objects.filter(user=user).values_list('task_id', flat=True)
     return Response(list(favoritos))
 
@@ -2375,7 +2536,7 @@ def listar_favoritos(request, user_id=None):
 @permission_classes([IsAuthenticated])
 def agregar_pfavorito(request):
     # En la base viva, `api_pfavorito.perfil_id` apunta a `api_user.id`, no a `api_profile.id`.
-    perfil = get_object_or_404(User, id=request.data.get("perfil_id"))
+    perfil = blocks.person_or_404(request.user, request.data.get("perfil_id"))
     fav, created = ms.pFavorito.objects.get_or_create(user=request.user, perfil=perfil)
     if not created:
         fav.delete()
@@ -2385,8 +2546,10 @@ def agregar_pfavorito(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def listar_pfavoritos(request, user_id=None):
-    user = get_object_or_404(User, id=user_id) if user_id else request.user
-    favoritos = ms.pFavorito.objects.filter(user=user).select_related("perfil__profile")
+    user = blocks.person_or_404(request.user, user_id) if user_id else request.user
+    favoritos = blocks.exclude_blocked(
+        ms.pFavorito.objects.filter(user=user), request.user, "perfil",
+    ).select_related("perfil__profile")
     perfiles = [f.perfil for f in favoritos]
     serializer = SimpleUserSerializer(perfiles, many=True, context={"request": request})
     return Response(serializer.data)
@@ -2408,7 +2571,9 @@ def list_likes(request, profile_id):
     # El campo `profile` en el modelo `LikeP` apunta a un `User`.
     # Por lo tanto, para obtener los usuarios que dieron "like", filtramos
     # los `LikeP` donde el `profile` (que es un User) es `profile.user`.
-    likes = ms.LikeP.objects.filter(profile=profile.user).select_related('user')
+    likes = blocks.exclude_blocked(
+        ms.LikeP.objects.filter(profile=profile.user), request.user, "user",
+    ).select_related('user')
     users = [like.user for like in likes]
     serializer = SimpleUserSerializer(users, many=True, context={'request': request})
 
@@ -2548,6 +2713,9 @@ def saved_filter_detail(request, pk):
         return Response(serializer.data)
     return Response(serializer.errors, status=400)
 
+CATEGORY_PCHS = ("consejos", "peticiones", "historias")
+
+
 @api_view(["GET", "POST"])
 @permission_classes([IsAuthenticatedOrReadOnly])
 @parser_classes([JSONParser, MultiPartParser, FormParser])
@@ -2556,8 +2724,10 @@ def new_category_list_create(request):
         pch = (request.query_params.get("pch") or "").strip()
         qs = ms.NewCategory.objects.all()
         if pch:
-            # Globales (pch vacío) + las del tema solicitado
-            qs = qs.filter(Q(pch="") | Q(pch__iexact=pch))
+            # Cada tema (consejos/peticiones/historias) tiene sus propias categorías; una
+            # misma categoría vive en varios temas solo si se agregó en cada uno. Las
+            # antiguas sin tema (pch vacío) solo salen en la vista general (sin pch).
+            qs = qs.filter(pch__iexact=pch)
         profile_user_id = request.query_params.get("profile_user_id")
         if profile_user_id:
             # El cruce usa el filtro ya guardado del perfil, no todas sus tareas.
@@ -2583,7 +2753,17 @@ def new_category_list_create(request):
         serializer = NewCategorySerializer(qs, many=True, context={"request": request})
         return Response(serializer.data)
     if not (request.user.is_staff or request.user.is_superuser): return Response(status=403)
-    serializer = NewCategorySerializer(data=request.data, context={"request": request})
+    data = request.data.copy()
+    parent = ms.NewCategory.objects.filter(pk=data.get("parent")).first() if data.get("parent") else None
+    # Un subtema pertenece al mismo tema que su categoría padre.
+    pch = (parent.pch if parent and parent.pch else str(data.get("pch") or "")).strip().lower()
+    if pch not in CATEGORY_PCHS:
+        return Response(
+            {"pch": ["Elige consejos, peticiones o historias: cada tema tiene sus propias categorías."]},
+            status=400,
+        )
+    data["pch"] = pch
+    serializer = NewCategorySerializer(data=data, context={"request": request})
     if serializer.is_valid():
         serializer.save()
         return Response(serializer.data, status=201)
@@ -2630,6 +2810,7 @@ def imagen_fija_list_create(request):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def obtener_portadas_usuario(request, user_id):
+    blocks.person_or_404(request.user, user_id)
     portadas = ms.Portada.objects.filter(user_id=user_id)
     return Response(PortadaSerializer(portadas, many=True, context={'request': request}).data)
 
@@ -2735,7 +2916,8 @@ class FeedView(generics.ListAPIView):
                 exclude_testimonials(exclude_unsaved_stories(ms.Task.objects.all())), viewer=self.request.user,
             ).annotate(priority=user_priority).select_related('user__profile')
             shared_tasks = exclude_hidden_tasks(
-                ms.SharedTask.objects.all(), prefix="task__", viewer=self.request.user,
+                blocks.exclude_blocked(ms.SharedTask.objects.all(), self.request.user, "shared_by"),
+                prefix="task__", viewer=self.request.user,
             ).annotate(priority=shared_by_priority).select_related('shared_by__profile', 'task__user__profile')
 
             task_items = [
@@ -3183,6 +3365,11 @@ def sync_task_tags(request, task_id):
     users_map = {str(u.id): u for u in User.objects.filter(id__in=desired_ids)}
     if desired_ids - set(users_map):
         return Response({"detail": "Uno o más usuarios no existen."}, status=400)
+    # Con quien hay un bloqueo no se etiqueta (y si ya lo estaba, se quita).
+    desired_ids &= {
+        str(pk) for pk in blocks.without_blocked(User.objects.filter(id__in=desired_ids), request.user)
+        .values_list("id", flat=True)
+    }
 
     existing_tags = {str(tag.user_id): tag for tag in task.tagged_users.all()}
 
@@ -3263,7 +3450,7 @@ def toggle_task_approval(request, task_id):
     kind = "podcast" if is_podcast else "petition"
 
     if approve and not has_tag:
-        actor_name = request.user.username or request.user.email
+        actor_name = request.user.public_name
         recipients = [task.user] + [
             tag.user for tag in task.tagged_users.select_related("user").all()
         ]
@@ -3362,7 +3549,7 @@ def respond_podcast_invitation(request, task_id):
     invitation.responded_at = timezone.now()
     invitation.save(update_fields=["status", "responded_at", "updated_at"])
 
-    actor_name = request.user.username or request.user.email
+    actor_name = request.user.public_name
     status_text = "aceptó" if accepted else "rechazó"
     admins = User.objects.filter(Q(is_staff=True) | Q(is_superuser=True)).exclude(id=request.user.id)
     recipients = list(admins)
@@ -3493,7 +3680,10 @@ class SharedTaskDetailView(generics.RetrieveUpdateDestroyAPIView):
     lookup_field = "id"
 
     def get_queryset(self):
-        return super().get_queryset().select_related("task", "shared_by").prefetch_related("comments", "likes")
+        queryset = super().get_queryset()
+        if not blocks.is_moderator(self.request.user):
+            queryset = blocks.exclude_blocked(queryset, self.request.user, "shared_by", "task__user")
+        return queryset.select_related("task", "shared_by").prefetch_related("comments", "likes")
 
     def perform_destroy(self, instance):
         if instance.shared_by != self.request.user and not self.request.user.is_staff:
@@ -3515,13 +3705,16 @@ class SharedTaskCommentListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         shared_task_id = self.kwargs.get("shared_task_id")
-        return ms.SharedTaskComment.objects.filter(
+        return _visible_shared_comments(self.request.user).filter(
             shared_task_id=shared_task_id, parent__isnull=True
         ).select_related("created_by__profile").prefetch_related("replies", "likes")
 
     def perform_create(self, serializer):
         shared_task_id = self.kwargs.get("shared_task_id")
         
+        get_object_or_404(_visible_shared_tasks(self.request.user), id=shared_task_id)
+        _require_open_thread(self.request.user, serializer.validated_data.get("parent"))
+
         # 1. Guardar el comentario en la Tarea Compartida
         shared_comment = serializer.save(created_by=self.request.user, shared_task_id=shared_task_id)
         
@@ -3556,6 +3749,9 @@ class SharedTaskCommentDetailsView(generics.RetrieveUpdateDestroyAPIView):
     lookup_url_kwarg = "comment_id"
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
+    def get_queryset(self):
+        return _visible_shared_comments(self.request.user)
+
     def perform_update(self, serializer):
         # 🛡️ SEGURIDAD: solo el creador del comentario (o staff) puede editarlo
         if serializer.instance.created_by != self.request.user and not self.request.user.is_staff:
@@ -3580,7 +3776,7 @@ class SharedTaskCommentDetailsView(generics.RetrieveUpdateDestroyAPIView):
 @permission_classes([IsAuthenticated])
 def toggle_shared_task_like(request, shared_task_id):
     """Da o quita like a una tarea compartida y sincroniza el like con la tarea original."""
-    shared_task = get_object_or_404(ms.SharedTask, id=shared_task_id)
+    shared_task = get_object_or_404(_visible_shared_tasks(request.user), id=shared_task_id)
 
     like_shared, created_shared = ms.LikeSharedTask.objects.get_or_create(
         user=request.user,
@@ -3606,7 +3802,9 @@ def toggle_shared_task_like(request, shared_task_id):
 @permission_classes([IsAuthenticated])
 def toggle_shared_task_comment_like(request, shared_task_id, comment_id):
     """Da o quita like a un comentario de tarea compartida"""
-    comment = get_object_or_404(ms.SharedTaskComment, id=comment_id, shared_task_id=shared_task_id)
+    comment = get_object_or_404(
+        _visible_shared_comments(request.user), id=comment_id, shared_task_id=shared_task_id,
+    )
     
     like, created = ms.LikeSharedTaskComment.objects.get_or_create(
         user=request.user, comment=comment

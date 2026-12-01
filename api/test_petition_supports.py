@@ -92,7 +92,7 @@ class PetitionSupportTests(TestCase):
         ms.PetitionSupport.objects.create(task=self.petition, supporter=self.owner, amount_cents=99900, currency="mxn")
         self.assertEqual(
             self.detail(self.fan_client)["support_total"],
-            {"amount_mxn": "92.00", "supporters_count": 2},
+            {"amount_mxn": "92.00", "supporters_count": 2, "supported_by_me": True},
         )
         self.assertIsNone(self.detail(self.fan_client, task=self.tip)["support_total"])
 
@@ -126,7 +126,9 @@ class PetitionSupportTests(TestCase):
         response = self.fan_client.post(reverse("petition-support-sync", kwargs={"pk": local.pk}))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["support"]["status"], "paid")
-        self.assertEqual(response.data["support_total"], {"amount_mxn": "30.00", "supporters_count": 1})
+        self.assertEqual(
+            response.data["support_total"], {"amount_mxn": "30.00", "supporters_count": 1, "supported_by_me": True},
+        )
         # Solo quien pagó puede sincronizar su apoyo.
         self.assertEqual(
             self.owner_client.post(reverse("petition-support-sync", kwargs={"pk": local.pk})).status_code, 404,
@@ -140,7 +142,30 @@ class PetitionSupportTests(TestCase):
         self.assertEqual(response.status_code, 200)
         rows = [(row["username"], row["amount_mxn"]) for row in response.data["supporters"]]
         self.assertEqual(rows, [("fan", "26.00"), ("owner", "20.00")])
-        self.assertEqual(response.data["support_total"], {"amount_mxn": "46.00", "supporters_count": 2})
+        self.assertEqual(
+            response.data["support_total"], {"amount_mxn": "46.00", "supporters_count": 2, "supported_by_me": True},
+        )
+
+    def test_the_bill_lights_up_only_for_who_supported(self):
+        """Como el corazón de un like: `supported_by_me` solo para quien ya apoyó (pagado)."""
+        stranger = User.objects.create_user(email="otro@example.com", password="x", username="otro")
+        stranger_client = APIClient()
+        stranger_client.force_authenticate(stranger)
+        self.paid(self.fan, 1000)
+        ms.PetitionSupport.objects.create(task=self.petition, supporter=stranger, amount_cents=5000, currency="mxn")
+        self.assertTrue(self.detail(self.fan_client)["support_total"]["supported_by_me"])
+        self.assertFalse(self.detail(stranger_client)["support_total"]["supported_by_me"])  # solo pendiente
+        self.assertFalse(self.detail(self.owner_client)["support_total"]["supported_by_me"])
+
+    def test_supporters_carry_the_same_badges_as_the_likes_list(self):
+        staff = User.objects.create_user(email="staff@example.com", password="x", username="staff", is_staff=True)
+        self.paid(staff, 3000)
+        self.paid(self.fan, 1000)
+        response = self.fan_client.get(reverse("petition-supporters", kwargs={"task_id": self.petition.id}))
+        rows = {row["username"]: row for row in response.data["supporters"]}
+        self.assertTrue(rows["staff"]["is_app_member"])
+        self.assertFalse(rows["fan"]["is_app_member"])
+        self.assertIn("is_verified", rows["fan"]["profile"])
 
     @override_settings(STRIPE_SECRET_KEY="")
     def test_without_stripe_keys_support_is_unavailable(self):

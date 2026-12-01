@@ -19,6 +19,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from . import blocks
 from . import models as ms
 from .forum_access import can_view_post
 
@@ -189,7 +190,9 @@ def _shares(owner, request, is_owner):
 
 
 def _follows(owner, request, is_owner):
-    follows = ms.Follow.objects.filter(follower=owner).select_related("following").order_by("-created_at")
+    follows = blocks.exclude_blocked(
+        ms.Follow.objects.filter(follower=owner), request.user, "following",
+    ).select_related("following").order_by("-created_at")
     return follows.count(), [
         _row("follows", item.pk, item.created_at, user=_user_data(item.following, request))
         for item in follows[:ACTIVITY_LIMIT]
@@ -197,7 +200,9 @@ def _follows(owner, request, is_owner):
 
 
 def _favorites(owner, request, is_owner):
-    profiles = ms.pFavorito.objects.filter(user=owner).select_related("perfil").order_by("-created_at")
+    profiles = blocks.exclude_blocked(
+        ms.pFavorito.objects.filter(user=owner), request.user, "perfil",
+    ).select_related("perfil").order_by("-created_at")
     tasks = ms.Favorito.objects.filter(
         user=owner, task__in=_visible_tasks(request.user),
     ).select_related("task__user").order_by("-created_at")
@@ -213,7 +218,9 @@ def _favorites(owner, request, is_owner):
 
 
 def _recommendations(owner, request, is_owner):
-    given = ms.UserRecommendation.objects.filter(recommender=owner).select_related("recommended").order_by("-created_at")
+    given = blocks.exclude_blocked(
+        ms.UserRecommendation.objects.filter(recommender=owner), request.user, "recommended",
+    ).select_related("recommended").order_by("-created_at")
     return given.count(), [
         _row("recommendations", item.pk, item.created_at,
              user=_user_data(item.recommended, request), text=item.comment)
@@ -222,8 +229,12 @@ def _recommendations(owner, request, is_owner):
 
 
 def _verifications(owner, request, is_owner):
-    given = ms.UserVerification.objects.filter(verifier=owner).select_related("verified").order_by("-created_at")
-    received = ms.UserVerification.objects.filter(verified=owner).select_related("verifier").order_by("-created_at")
+    given = blocks.exclude_blocked(
+        ms.UserVerification.objects.filter(verifier=owner), request.user, "verified",
+    ).select_related("verified").order_by("-created_at")
+    received = blocks.exclude_blocked(
+        ms.UserVerification.objects.filter(verified=owner), request.user, "verifier",
+    ).select_related("verifier").order_by("-created_at")
     rows = [
         _row("verifications", f"given-{item.pk}", item.created_at,
              direction="given", user=_user_data(item.verified, request))
@@ -289,7 +300,7 @@ def _update(request, profile, is_owner):
 def user_activity(request, user_id):
     """GET ?kind=all|likes|...: esa actividad (lo que su dueño deja ver a quien consulta).
     PATCH {kind, level}: el dueño decide quién ve ese tipo."""
-    owner = get_object_or_404(User, pk=user_id)
+    owner = blocks.person_or_404(request.user, user_id)
     profile, _ = ms.Profile.objects.get_or_create(user=owner)
     access = _Access(request.user, owner, profile)
     if request.method == "PATCH":

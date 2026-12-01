@@ -22,6 +22,17 @@ class ProfileSocialTests(TestCase):
     def social(self, client, user):
         return client.get(reverse("user-social-stats", kwargs={"user_id": user.pk})).data
 
+    def test_includes_public_account_data_for_links(self):
+        # Un perfil abierto desde un enlace no trae nombre ni foto: los da esta respuesta.
+        self.ana.first_name = "Ana"
+        self.ana.save(update_fields=["first_name"])
+        data = self.social(self.luis_client, self.ana)["user"]
+        self.assertEqual(data["id"], str(self.ana.pk))
+        self.assertEqual(data["username"], "ana")
+        self.assertEqual(data["first_name"], "Ana")
+        self.assertIn("user_image", data)
+        self.assertNotIn("email", data)
+
     def test_social_links_are_saved_cleaned_and_shown(self):
         response = self.ana_client.patch(reverse("user-me"), {
             "social_links": {"instagram": " @ana.becas ", "whatsapp": "+52 55 1234 5678", "tiktok": ""},

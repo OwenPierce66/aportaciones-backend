@@ -100,8 +100,8 @@ class AppLikeTests(TestCase):
         ms.SharedTask.objects.create(task=self.task, shared_by=self.app_account)
         ms.SharedTask.objects.create(task=self.task, shared_by=self.author)
         response = self.client.get(reverse("task-sharers", kwargs={"task_id": self.task.id}))
-        self.assertEqual({row["email"]: row["is_app"] for row in response.data},
-                         {"owen@gmail.com": True, "autor@example.com": False})
+        self.assertEqual({row["username"]: row["is_app"] for row in response.data},
+                         {"owen": True, "autor": False})
 
     def test_staff_normal_like_is_labeled_but_not_an_app_like(self):
         ms.Like.objects.create(user=self.staff, task=self.task)

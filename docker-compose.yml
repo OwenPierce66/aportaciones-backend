@@ -8,7 +8,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
-      start_period: 30s
+      # Tras un apagado forzado Postgres tarda ~2 min en recuperarse: en ese tiempo los fallos
+      # no cuentan y Django no se queda sin arrancar (en cuanto responde, sigue sin esperar más).
+      start_period: 180s
     ports:
       - "5432:5432"
     volumes:

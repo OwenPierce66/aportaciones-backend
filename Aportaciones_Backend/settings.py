@@ -142,7 +142,8 @@ DATABASES = {
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        # La de simplejwt; además, para publicar hay que haber aceptado los términos.
+        "api.terms.TermsAwareJWTAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
@@ -506,6 +507,10 @@ else:
     EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
 # Dónde pedir que eliminen una cuenta sin tener la app (página /api/eliminar-cuenta/).
 SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "").strip()
+# Responsable que sale en la política de privacidad (/api/privacidad/): la ley pide nombre y
+# domicilio. Son datos personales: van en el entorno, no en git.
+PRIVACY_RESPONSIBLE_NAME = os.getenv("PRIVACY_RESPONSIBLE_NAME", "").strip()
+PRIVACY_RESPONSIBLE_ADDRESS = os.getenv("PRIVACY_RESPONSIBLE_ADDRESS", "").strip()
 
 # Suscripciones con Stripe. Las claves solo viven en el backend.
 STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY", "").strip()
@@ -513,6 +518,21 @@ STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "").strip()
 # Pesos por dólar: con 16, 16 MXN equivalen a 1 USD y la insignia
 # "Suscripción +" (8 USD) se alcanza con 128 MXN al mes.
 SUBSCRIPTION_MXN_PER_USD = os.getenv("SUBSCRIPTION_MXN_PER_USD", "16").strip()
+
+# Saldo de los perfiles (lo que otras personas les pagan; ver api/earnings.py).
+# Comisión de la app, sobre lo que queda después de Stripe o Google.
+PROFILE_COMMISSION_PERCENT = os.getenv("PROFILE_COMMISSION_PERCENT", "10").strip()
+# Pesos que hay que juntar para pedir un pago.
+PAYOUT_MIN_MXN = os.getenv("PAYOUT_MIN_MXN", "200").strip()
+# Días que un cobro espera antes de poder pedirse: Google paga a mediados del mes siguiente.
+EARNINGS_HOLD_DAYS_STRIPE = int(os.getenv("EARNINGS_HOLD_DAYS_STRIPE", "14"))
+EARNINGS_HOLD_DAYS_PLAY = int(os.getenv("EARNINGS_HOLD_DAYS_PLAY", "45"))
+# Lo que se queda Google: su API no lo dice por compra. Compararlo con el informe de ganancias.
+GOOGLE_PLAY_FEE_PERCENT = os.getenv("GOOGLE_PLAY_FEE_PERCENT", "15").strip()
+# Los cobros anteriores no dan saldo (entonces no se prometía).
+EARNINGS_START_DATE = os.getenv("EARNINGS_START_DATE", "2026-12-01").strip()
+# Los cobros de prueba (Stripe en modo de prueba, testers de Play) solo dan saldo en desarrollo.
+EARNINGS_COUNT_TEST_CHARGES = os.getenv("EARNINGS_COUNT_TEST_CHARGES", "1" if DEBUG else "").strip() == "1"
 
 # Cobro con Google Play (app de Android; ver api/google_play.py). La cuenta de servicio de
 # Google Cloud con acceso a la app en Play Console: su JSON completo en

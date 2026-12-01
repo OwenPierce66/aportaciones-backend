@@ -16,6 +16,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from . import blocks
 from . import models as ms
 
 User = get_user_model()
@@ -37,7 +38,8 @@ def _visitors(owner, request):
     from .serializers import SimpleUserSerializer
 
     visitors = {}
-    for row in _recent(owner, WINDOW_DAYS).select_related("visitor").order_by("-last_visited_at")[:500]:
+    rows = blocks.exclude_blocked(_recent(owner, WINDOW_DAYS), owner, "visitor")
+    for row in rows.select_related("visitor").order_by("-last_visited_at")[:500]:
         # Cada visita anónima va aparte y sin decir quién fue.
         key = f"anonymous-{row.pk}" if row.anonymous else str(row.visitor_id)
         if key in visitors:
@@ -58,7 +60,7 @@ def _visitors(owner, request):
 def record_profile_visit(request, user_id):
     """Quien consulta abrió el perfil de `user_id` (el propio no cuenta)."""
     owner = get_object_or_404(User, pk=user_id)
-    if owner.pk == request.user.pk:
+    if owner.pk == request.user.pk or blocks.are_blocked(owner, request.user):
         return Response({"recorded": False})
     anonymous = ms.Profile.objects.filter(user=request.user, anonymous_visits=True).exists()
     now = timezone.now()

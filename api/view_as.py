@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from rest_framework.exceptions import NotFound, PermissionDenied
 
+from . import blocks
 from . import models as ms
 
 User = get_user_model()
@@ -36,6 +37,7 @@ def feed_owner(params, viewer):
         owner = None
     if owner is None:
         raise NotFound("Ese perfil no existe.")
+    blocks.person_or_404(viewer, owner.pk)
     if not can_view_feed_of(viewer, owner):
         raise PermissionDenied("Esta persona no permite ver su feed.")
     return owner

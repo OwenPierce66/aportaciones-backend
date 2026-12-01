@@ -1,5 +1,6 @@
 from django.db import IntegrityError, transaction
 
+from . import blocks
 from .models import Notification
 
 
@@ -38,6 +39,8 @@ def create_notification(
     dedupe_key="",
 ):
     if not recipient or (actor and recipient.pk == actor.pk):
+        return None
+    if actor and notification_type not in blocks.WORK_NOTIFICATIONS and blocks.are_blocked(actor, recipient):
         return None
 
     dedupe_key = dedupe_key or build_dedupe_key(

@@ -38,6 +38,7 @@ from . import models as ms
 from . import throttling as ts
 from .app_account import app_account_email
 from .community_groups import hand_over_groups
+from .earnings import keep_for_accounting
 from .google_auth import verify_google_id_token
 from .google_play import PlayError, PlayUnavailable
 from .subscriptions import SubscriptionsUnavailable, end_billing, refresh_profile_subscription
@@ -230,6 +231,7 @@ def erase_account(user):
     with transaction.atomic():
         empty_groups = hand_over_groups(user)
         _hand_over_chats(user)
+        keep_for_accounting(user)
         # Las notificaciones que causó guardan su nombre en el texto y sobrevivirían a la cuenta.
         ms.Notification.objects.filter(actor=user).delete()
 
@@ -289,3 +291,20 @@ def delete_account(request):
 def account_deletion_page(request):
     """Página pública que Google Play pide para eliminar la cuenta sin tener la app."""
     return render(request, "api/account_deletion.html", {"support_email": settings.SUPPORT_EMAIL})
+
+
+# A quién se manda el texto de los mensajes que se traducen (TRANSLATION_PROVIDER).
+TRANSLATION_PROVIDER_NAMES = {"deepl": "DeepL", "google": "Google Traductor", "gemini": "Google Gemini"}
+
+
+def privacy_policy_page(request):
+    """Política de privacidad (aviso de privacidad integral): la enlazan la app y Google Play.
+
+    Si cambia qué datos usa la app o con quién se comparten, hay que actualizarla (y su fecha)."""
+    provider = str(settings.TRANSLATION_PROVIDER or "deepl").lower()
+    return render(request, "api/privacy_policy.html", {
+        "support_email": settings.SUPPORT_EMAIL,
+        "responsible_name": settings.PRIVACY_RESPONSIBLE_NAME,
+        "responsible_address": settings.PRIVACY_RESPONSIBLE_ADDRESS,
+        "translation_provider": TRANSLATION_PROVIDER_NAMES.get(provider, "Servicio de traducción"),
+    })

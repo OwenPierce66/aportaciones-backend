@@ -113,7 +113,7 @@ def start_checkout(*, subscriber, recipient, amount_cents, currency, auto_renew,
     name = (
         "Tu suscripción mensual"
         if subscriber.pk == recipient.pk
-        else f"Suscripción para @{recipient.username or recipient.email}"
+        else f"Suscripción para {'@' if recipient.username else ''}{recipient.public_name}"
     )
     try:
         session = stripe.checkout.Session.create(
@@ -174,7 +174,12 @@ def apply_stripe_subscription(local, stripe_sub):
         local.auto_renew = _renews(stripe_sub)
         local.save()
 
-    return after_status_change(local, was_active)
+    local = after_status_change(local, was_active)
+    # Los cobros que falten en el saldo de quien recibe (earnings importa este módulo).
+    from .earnings import sync_stripe
+
+    sync_stripe(local)
+    return local
 
 
 def after_status_change(local, was_active):

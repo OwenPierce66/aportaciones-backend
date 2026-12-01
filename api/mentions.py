@@ -19,6 +19,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from . import blocks
 from . import models as ms
 from .forum_access import can_view_post, forum_root
 from .notifications import create_notification
@@ -195,6 +196,7 @@ def user_by_username(request, username):
     user = get_user_model().objects.filter(username__iexact=username, is_active=True).first()
     if user is None:
         return Response({"detail": "No encontramos a esa persona."}, status=404)
+    user = blocks.person_or_404(request.user, user.pk, allow_mine=True)
     return Response(SimpleUserSerializer(user, context={"request": request}).data)
 
 

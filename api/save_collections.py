@@ -12,6 +12,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from . import blocks
 from . import models as ms
 from . import task_saves
 
@@ -108,7 +109,7 @@ def my_collections(request):
 @permission_classes([IsAuthenticated])
 def user_collections(request, user_id):
     """Colecciones de otra persona: solo las públicas (el dueño ve todas)."""
-    owner = get_object_or_404(User, pk=user_id)
+    owner = blocks.person_or_404(request.user, user_id)
     collections = ms.SaveCollection.objects.filter(user=owner)
     if owner.pk != request.user.pk:
         collections = collections.filter(is_private=False)
@@ -124,6 +125,7 @@ def collection_detail(request, collection_id):
     if request.method == "GET":
         if collection.is_private and not is_owner:
             return Response(status=status.HTTP_404_NOT_FOUND)
+        blocks.person_or_404(request.user, collection.user_id)
         return Response(_detail(collection, request.user))
     if not is_owner:
         return Response(status=status.HTTP_404_NOT_FOUND)

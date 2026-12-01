@@ -5,6 +5,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from . import blocks
 from . import models as ms
 from . import task_saves
 from .serializers import SimpleUserSerializer, file_to_abs_url, first_task_image
@@ -99,7 +100,7 @@ def favorites_top(request, user_id=None):
     Los demás ven cada parte solo si el dueño la tiene pública, y nunca sus guardadas
     "solo para mí" ni tareas que no pueden ver.
     """
-    owner = get_object_or_404(User, id=user_id) if user_id else request.user
+    owner = blocks.person_or_404(request.user, user_id) if user_id else request.user
     is_owner = owner.pk == request.user.pk
     profile = ms.Profile.objects.get_or_create(user=owner)[0]
     payload = {
@@ -115,7 +116,7 @@ def favorites_top(request, user_id=None):
 
     if is_owner or profile.favorite_profiles_public:
         pinned_profiles = (
-            ms.pFavorito.objects.filter(user=owner, is_pinned=True)
+            blocks.exclude_blocked(ms.pFavorito.objects.filter(user=owner, is_pinned=True), request.user, "perfil")
             .select_related("perfil")
             .order_by("position", "created_at")[:TOP_SIZE]
         )
